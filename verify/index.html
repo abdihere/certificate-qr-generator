@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Certificate verification</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --text:#1a1a1a; --muted:#6b7280; --ok:#15803d; --bad:#b91c1c; --line:#e5e7eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --card:#1b2026; --text:#f1f3f5; --muted:#9aa3ad; --ok:#4ade80; --bad:#f87171; --line:#2a313a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         padding:24px; background:var(--bg); color:var(--text);
+         font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .card { width:100%; max-width:760px; background:var(--card); border:1px solid var(--line);
+          border-radius:16px; padding:32px 28px; text-align:center; }
+  .badge { font-size:14px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  h1 { font-size:28px; margin:16px 0 4px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  dl { text-align:left; margin:0; border-top:1px solid var(--line); }
+  .row { display:flex; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid var(--line); }
+  dt { color:var(--muted); } dd { margin:0; font-weight:500; text-align:right; word-break:break-word; }
+  .id { font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .cert { margin-top:24px; }
+  .cert img { display:block; width:100%; height:auto; border:1px solid var(--line); border-radius:8px; }
+  .dl { display:inline-block; margin-top:12px; font-size:14px; color:var(--muted); }
+  .foot { margin-top:20px; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+  <main class="card" id="card">
+    <div class="badge">Checking&hellip;</div>
+  </main>
+
+<script>
+(function () {
+  var card = document.getElementById("card");
+  var id = (new URLSearchParams(location.search).get("id") || "").trim().toUpperCase();
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function fail(title, msg) {
+    card.replaceChildren();
+    card.appendChild(el("div", "badge bad", "Not verified"));
+    card.appendChild(el("h1", "", title));
+    card.appendChild(el("p", "sub", msg));
+  }
+
+  if (!/^[A-Z0-9-]{6,40}$/.test(id)) {
+    fail("No certificate ID", "Scan the QR code on a certificate to check it.");
+    return;
+  }
+
+  fetch("certs/" + id + ".json", { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error("missing"); return r.json(); })
+    .then(function (rec) {
+      card.replaceChildren();
+      card.appendChild(el("div", "badge ok", "\u2713 Verified certificate"));
+      card.appendChild(el("h1", "", rec.name));
+      card.appendChild(el("p", "sub", "has completed"));
+
+      var dl = el("dl");
+      [["Workshop", rec.workshop], ["Date", rec.date],
+       ["Issued by", rec.issuer], ["Certificate ID", rec.id]].forEach(function (p) {
+        var row = el("div", "row");
+        row.appendChild(el("dt", "", p[0]));
+        row.appendChild(el("dd", p[0] === "Certificate ID" ? "id" : "", p[1]));
+        dl.appendChild(row);
+      });
+      card.appendChild(dl);
+
+      if (rec.image && /^[A-Za-z0-9._-]+$/.test(rec.image)) {
+        var box = el("div", "cert");
+        var img = document.createElement("img");
+        img.src = "certs/" + rec.image;
+        img.alt = "Certificate of " + rec.name;
+        box.appendChild(img);
+        var a = el("a", "dl", "Download certificate");
+        a.href = "certs/" + rec.image;
+        a.setAttribute("download", rec.name.replace(/[^A-Za-z0-9._-]+/g, "_") + ".png");
+        box.appendChild(a);
+        card.appendChild(box);
+      }
+      card.appendChild(el("p", "foot", "This is the official record for this certificate."));
+    })
+    .catch(function () {
+      fail("Certificate not found", "No certificate matches ID " + id + ". Check the ID and try again.");
+    });
+})();
+</script>
+</body>
+</html>

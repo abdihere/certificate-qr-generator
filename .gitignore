@@ -1,0 +1,7 @@
+venv/
+.venv/
+__pycache__/
+output/
+# real templates, participant lists and licensed fonts stay local
+private/*
+!private/.gitkeep
