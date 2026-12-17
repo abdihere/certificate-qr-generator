@@ -9,6 +9,7 @@ a verification page on your own website.
 Output (inside "out_dir" from the config):
     images/<Name>.png         one image per person (for emailing / printing)
     links.csv                 name, ID, verification link, image link
+    people.csv                the editable master list (name, workshop, date, id)
     site/index.html           verification page  -> upload to base_url
     site/find.html            searchable list of names -> hand out base_url + find.html
     site/certs/<ID>.json      one record per certificate -> upload too
@@ -89,15 +90,19 @@ def new_id(prefix, used):
             return cid
 
 
-def load_existing(certs_dir):
-    found = {}
+ID_RE = re.compile(r"^[A-Z0-9-]{6,40}$")      # same rule the verification page uses
+
+
+def load_records(certs_dir):
+    """All certificates already issued: {id: record}."""
+    recs = {}
     if os.path.isdir(certs_dir):
         for fn in os.listdir(certs_dir):
             if fn.endswith(".json"):
                 with open(os.path.join(certs_dir, fn), encoding="utf-8") as f:
                     r = json.load(f)
-                found[(r["name"], r["workshop"], r["date"])] = r["id"]
-    return found
+                recs[r["id"]] = r
+    return recs
 
 
 def make_qr(url, size):
@@ -158,8 +163,13 @@ def build_directory(cfg, links, site_dir):
 
 def main():
     ap = argparse.ArgumentParser(description="Make certificate images with QR + ID.")
-    ap.add_argument("csv", help="CSV with a 'name' column (workshop, date optional)")
+    ap.add_argument("csv", help="CSV with a 'name' column (optional: workshop, date, id)")
     ap.add_argument("--config", default="configs/demo.json", help="config JSON")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="show what would be added/renamed/removed, write nothing")
+    ap.add_argument("--prune", action="store_true",
+                    help="delete certificates of people who are no longer in the CSV "
+                         "(their QR codes then stop verifying)")
     args = ap.parse_args()
 
     cfg = load_config(resolve(args.config))
@@ -173,6 +183,65 @@ def main():
     if not rows:
         sys.exit("No rows found. The CSV needs a 'name' column.")
 
+    records = load_records(certs_dir)                      # already issued
+    by_key = {(r["name"], r["workshop"], r["date"]): i for i, r in records.items()}
+    used = set(records)
+
+    # ---- plan: decide every person's ID and what changed -------------------
+    plan, seen = [], set()
+    for r in rows:
+        name = " ".join(r["name"].split())
+        workshop = (r.get("workshop") or "").strip() or cfg["workshop"]
+        date = (r.get("date") or "").strip() or cfg["date"]
+        key = (name, workshop, date)
+        rid = (r.get("id") or "").strip().upper()
+        if rid:
+            if not ID_RE.match(rid):
+                sys.exit(f"Bad id '{rid}' for {name}: use 6-40 characters A-Z, 0-9 or -.")
+            cid = rid
+        else:
+            cid = by_key.get(key)
+            if cid is None:
+                cid = new_id(cfg["id_prefix"], used)
+        if cid in seen:
+            print(f"Skipping duplicate row: {name} ({cid})")
+            continue
+        seen.add(cid)
+        used.add(cid)
+        by_key[key] = cid
+        old = records.get(cid)
+        if old is None:
+            status = "new"
+        elif (old["name"], old["workshop"], old["date"]) != key:
+            status = "changed"
+        else:
+            status = "same"
+        plan.append({"id": cid, "name": name, "workshop": workshop, "date": date,
+                     "status": status, "old": old})
+
+    removed = [records[i] for i in records if i not in seen]
+
+    new = [p for p in plan if p["status"] == "new"]
+    changed = [p for p in plan if p["status"] == "changed"]
+    print(f"{len(plan)} people: {len(new)} new, {len(changed)} changed, "
+          f"{len(plan) - len(new) - len(changed)} unchanged, {len(removed)} no longer in the list")
+    for p in new:
+        print(f"  + {p['name']}  ({p['id']})")
+    for p in changed:
+        o = p["old"]
+        what = f"{o['name']} -> {p['name']}" if o["name"] != p["name"] else p["name"]
+        print(f"  ~ {what}  ({p['id']}, same QR code)")
+    for o in removed:
+        print(f"  - {o['name']}  ({o['id']})")
+    if removed and not args.prune:
+        print("    Those certificates stay online and still verify, but are left out of "
+              "find.html and links.csv.\n    To revoke them, run again with --prune. "
+              "To rename someone instead, keep their id in the CSV.")
+    if args.dry_run:
+        print("Dry run: nothing written.")
+        return
+
+    # ---- render ------------------------------------------------------------
     name_font_path = need_file(resolve(cfg["name_font"]), "Name font")
     id_font = ImageFont.truetype(need_file(resolve(cfg["id_font"]), "ID font"),
                                  cfg["id_size"])
@@ -180,31 +249,19 @@ def main():
 
     os.makedirs(certs_dir, exist_ok=True)
     os.makedirs(img_dir, exist_ok=True)
-    existing = load_existing(certs_dir)
-    used = set(existing.values())
+    for fn in os.listdir(img_dir):                 # images/ is regenerated every run
+        if fn.lower().endswith(".png"):
+            os.remove(os.path.join(img_dir, fn))
 
-    links = []
-    done = set()
-    used_files = set()
-    for r in rows:
-        name = " ".join(r["name"].split())
-        workshop = (r.get("workshop") or "").strip() or cfg["workshop"]
-        date = (r.get("date") or "").strip() or cfg["date"]
-        key = (name, workshop, date)
-        if key in done:
-            print(f"Skipping duplicate row: {name}")
-            continue
-        done.add(key)
-        if key not in existing:
-            existing[key] = new_id(cfg["id_prefix"], used)
-            used.add(existing[key])
-        cid = existing[key]
-        rec = {"id": cid, "name": name, "workshop": workshop,
-               "date": date, "issuer": cfg["issuer"], "image": cid + ".png"}
+    links, used_files = [], set()
+    for p in plan:
+        cid = p["id"]
+        rec = {"id": cid, "name": p["name"], "workshop": p["workshop"],
+               "date": p["date"], "issuer": cfg["issuer"], "image": cid + ".png"}
         with open(os.path.join(certs_dir, cid + ".json"), "w", encoding="utf-8") as f:
             json.dump(rec, f, ensure_ascii=False, indent=2)
 
-        fname = safe_name(name)
+        fname = safe_name(p["name"])
         if fname in used_files:
             fname += "_" + cid
         used_files.add(fname)
@@ -212,22 +269,41 @@ def main():
         cert_img.save(os.path.join(img_dir, fname + ".png"), optimize=True)
         cert_img.save(os.path.join(certs_dir, rec["image"]), optimize=True)  # shown on the page
 
-        links.append({"name": name, "id": cid,
+        links.append({"name": p["name"], "id": cid,
                       "verify_link": f"{cfg['base_url']}?id={cid}",
                       "image_link": f"{cfg['base_url']}certs/{rec['image']}",
                       "file": fname + ".png"})
 
-    # list of everyone with their links (utf-8-sig so Excel reads names correctly)
+    if args.prune:
+        for o in removed:
+            for ext in (".json", ".png"):
+                fp = os.path.join(certs_dir, o["id"] + ext)
+                if os.path.exists(fp):
+                    os.remove(fp)
+
+    # links.csv: links for everyone (utf-8-sig so Excel reads names correctly)
     with open(os.path.join(out, "links.csv"), "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["name", "id", "verify_link", "image_link", "file"])
         w.writeheader()
         w.writerows(links)
+
+    # people.csv: the editable master list. Edit it and run again; the id column
+    # is what keeps each person's QR code the same when you fix a name.
+    with open(os.path.join(out, "people.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["name", "workshop", "date", "id"])
+        for p in plan:
+            w.writerow([p["name"],
+                        "" if p["workshop"] == cfg["workshop"] else p["workshop"],
+                        "" if p["date"] == cfg["date"] else p["date"],
+                        p["id"]])
 
     # verify page fetches "certs/<ID>.json" relatively, so both live in one folder
     shutil.copy(os.path.join(HERE, "verify", "index.html"),
                 os.path.join(site_dir, "index.html"))
     build_directory(cfg, links, site_dir)
     print(f"Made {len(links)} certificates in {img_dir}")
+    print(f"Master list (edit me): {os.path.join(out, 'people.csv')}")
     print(f"Links list: {os.path.join(out, 'links.csv')}")
     print(f"Upload everything in {site_dir} to {cfg['base_url']}")
 

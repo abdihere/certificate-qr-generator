@@ -18,7 +18,7 @@ No server and no database: everything you upload is static files.
 - [The verification page (`index.html`)](#the-verification-page-indexhtml)
 - [The find-your-name page (`find.html`)](#the-find-your-name-page-findhtml)
 - [The links list (`links.csv`)](#the-links-list-linkscsv)
-- [Adding people later, and keeping IDs stable](#adding-people-later-and-keeping-ids-stable)
+- [Editing the list of people](#editing-the-list-of-people)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and security notes](#privacy-and-security-notes)
 - [Project layout](#project-layout)
@@ -30,6 +30,7 @@ Running the script once produces:
 ```
 output/<name>/
 ├── images/                 certificate PNGs, one per person  (for emailing / printing)
+├── people.csv              the master list: name, workshop, date, id  (edit this, see below)
 ├── links.csv               name, ID, verification link, image link  (keep for yourself)
 └── site/                   everything to upload to your website
     ├── index.html          verification page, opened by the QR code
@@ -45,7 +46,7 @@ How the pieces fit:
 |-----|------|-----|
 | Participant | `find.html` | type name, then **View** or **Download** their certificate |
 | Anyone who scans a certificate | `index.html?id=<ID>` (via the QR) | see "✓ Verified" with the name, workshop, date and the certificate itself |
-| You | `images/`, `links.csv` | send certificates directly, or mail-merge links |
+| You | `images/`, `links.csv`, `people.csv` | send certificates directly, mail-merge links, or edit the list later |
 
 ## Quick start
 
@@ -113,14 +114,15 @@ All positions are **pixels of your template image**. To find a spot, open the te
 A CSV with a header row. Only `name` is required:
 
 ```csv
-name,workshop,date
-Ada Lovelace,,
-Grace Hopper,Advanced Course,2026-12-01
+name,workshop,date,id
+Ada Lovelace,,,
+Grace Hopper,Advanced Course,2026-12-01,
 ```
 
 - `workshop` and `date` are optional per person. Blank means the config's `workshop` and `date`.
+- `id` is optional and normally blank the first time. After a run, the script writes `output/<name>/people.csv` with every person's ID filled in. **Use that file as your list from then on**; see [Editing the list of people](#editing-the-list-of-people).
 - Extra spaces in names are cleaned up.
-- If the same name appears twice with the same workshop and date, the second is skipped with a message. To issue two people with the same name, give them different workshop or date text, or tell them apart in the name itself.
+- If the same person appears twice (same ID, or same name, workshop and date), the second row is skipped with a message. To issue two different people with the same name, give them different workshop or date text.
 - Save the file as UTF-8. Names with accents work, as long as your name font has those letters.
 
 ## Config reference
@@ -187,7 +189,7 @@ How it works:
 
 - It is a static file. The list of names is written **inside** the HTML when you run the script, so there is no server and no extra request to load the list.
 - Its buttons point to `./?id=<ID>` and `certs/<ID>.png`, so `find.html` must sit in the same folder as `index.html` and `certs/`. If **View** or **Download** gives a 404, that is almost always the cause.
-- It is rebuilt every time you run `make_certificates.py`. To rebuild only this page from an existing `links.csv`:
+- It is rebuilt every time you run `make_certificates.py`, so it always matches your current list. Edit `people.csv` and re-run to add or remove names (see [Editing the list of people](#editing-the-list-of-people)). To rebuild only this page from an existing `links.csv`:
 
   ```bash
   python tools/build_directory.py --config private/myevent.json output/myevent/links.csv
@@ -210,23 +212,45 @@ It has `noindex` set so search engines should skip it, but **anyone with the lin
 
 Open it in Excel or Sheets for a mail merge, or to send each person their own link. It is saved with a BOM so Excel reads non-English names correctly. Keep it private; it is not part of `site/`.
 
-## Adding people later, and keeping IDs stable
+## Editing the list of people
 
-IDs are remembered in `output/<name>/site/certs/*.json`. When you run again:
-
-- people already in that folder **keep their ID**, so QR codes already handed out keep working;
-- new names get new IDs;
-- `find.html` and `links.csv` are rebuilt to include everyone in the CSV you pass.
-
-To add late attendees, add them to the CSV (or run with a CSV of only the new people, though then `find.html` would list only them, so prefer the full list) and run again, then upload the new `certs/` files and the new `find.html`.
-
-**Don't delete `output/<name>/site/certs/`.** If you lost it but still have an old `links.csv`, restore the IDs first:
+After the first run, `output/<name>/people.csv` is your **master list**. It has the same columns as the input, plus each person's `id`. To change anything, edit that file (Excel, Sheets or a text editor) and run again with it as the input:
 
 ```bash
-python tools/import_links.py --config private/myevent.json path/to/links.csv
+python make_certificates.py --config private/myevent.json output/myevent/people.csv
 ```
 
-Run this once, **before** `make_certificates.py`.
+The `id` column is what ties a row to a certificate, so each person's QR code keeps working through edits. The script always prints a summary first, for example:
+
+```
+5 people: 1 new, 1 changed, 3 unchanged, 1 no longer in the list
+  + Marie Curie  (EP26-NGU8-WD3W)
+  ~ Grace Hopper -> Grace M. Hopper  (EP26-GQHU-3A6C, same QR code)
+  - Alan Turing  (EP26-ERAM-KQN4)
+```
+
+Add `--dry-run` to see that summary **without writing anything**. It's a good habit before a real run.
+
+| I want to… | Do this in `people.csv` | Result |
+|------------|-------------------------|--------|
+| **Add** a person | Add a row with the name, leave `id` empty | Gets a new ID and certificate |
+| **Fix a typo** or change a name | Edit the `name`, **keep the `id`** | Same ID and QR code; the image and verification page show the new name |
+| Change someone's workshop or date | Edit it, keep the `id` | Same as above |
+| **Remove** a person from the handout list | Delete their row | They disappear from `find.html` and `links.csv`, but their certificate **stays online and still verifies** |
+| **Revoke** a certificate | Delete the row and run with `--prune` | Their `.json` and `.png` are deleted, so their QR code now says "Not verified" |
+
+After any edit, upload the **whole `site/` folder again**: new `certs/` files, the changed ones, and the new `find.html`. Re-uploading is safe.
+
+Things to know:
+
+- **Always run with the full list.** If you pass a CSV of only the new people, everyone else counts as "no longer in the list" and `find.html` would show only the new ones. (Nothing is deleted unless you also pass `--prune`.)
+- **Renaming without the `id`** is treated as removing one person and adding another, which creates a new ID and QR code. The summary shows this as a `+` and a `-`, which is the sign to stop and add the `id` back.
+- `images/` is cleared and rebuilt on every run, so don't keep your own files in it.
+- **Don't delete `output/<name>/site/certs/`.** It is the record of what you've issued. If you lost it but still have an old `links.csv` or `people.csv`, restore the IDs first, once, before running the generator:
+
+  ```bash
+  python tools/import_links.py --config private/myevent.json path/to/links.csv
+  ```
 
 ## Troubleshooting
 
@@ -239,12 +263,15 @@ Run this once, **before** `make_certificates.py`.
 | Name overlaps other text | Lower `name_max_size`, or move `name_center` |
 | QR is hard to scan | Increase `qr_size`, or make sure it sits on a plain light background |
 | IDs changed after re-running | `site/certs/` was missing. Use `tools/import_links.py` next time |
+| Someone got a new ID after I fixed their name | You edited the name but removed or blanked the `id`. Put it back |
+| `find.html` shows only some people | You ran with a partial CSV. Use the full `people.csv` |
 
 ## Privacy and security notes
 
 - Both public pages show **names**. `find.html` shows all names at once; the verification page shows one name per ID. If your participants shouldn't be listed together, don't upload `find.html` and hand out individual links from `links.csv` instead.
 - IDs are random (about 40 bits of randomness each), so they can't be guessed from one another.
 - Verification proves that an ID is on your list. It doesn't stop someone from copying someone else's certificate image together with its QR code, which is why the page shows the name next to the certificate.
+- Removing someone from the list does not take their certificate offline; use `--prune` for that.
 - Only the name, workshop, date, issuer and certificate image are published. Don't put sensitive data in extra CSV columns.
 
 ## Project layout
