@@ -1,0 +1,24 @@
+name: demo build
+on: [push, pull_request]
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - name: Generate the demo certificates
+        run: python make_certificates.py --config configs/demo.json examples/people.csv
+      - name: Check outputs
+        run: |
+          test -f output/demo/links.csv
+          test -f output/demo/site/index.html
+          test -f output/demo/site/find.html
+          test "$(ls output/demo/images | wc -l)" -eq 5
+          test "$(ls output/demo/site/certs/*.json | wc -l)" -eq 5
+      - name: Re-run keeps the same IDs
+        run: |
+          cp output/demo/links.csv /tmp/before.csv
+          python make_certificates.py --config configs/demo.json examples/people.csv
+          diff /tmp/before.csv output/demo/links.csv

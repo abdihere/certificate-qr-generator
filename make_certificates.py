@@ -56,8 +56,19 @@ def load_config(path_):
 
 
 def resolve(p):
-    """Relative paths are relative to the repo folder."""
-    return p if os.path.isabs(p) else os.path.join(HERE, p)
+    """Find an input file. Relative paths are tried in the current folder first,
+    then in the repo folder (so bundled fonts/configs also work via `nix run`)."""
+    if os.path.isabs(p):
+        return p
+    here_cwd = os.path.abspath(p)
+    if os.path.exists(here_cwd):
+        return here_cwd
+    return os.path.join(HERE, p)
+
+
+def out_path(p):
+    """Output folders are always relative to the current folder."""
+    return os.path.abspath(p)
 
 
 def need_file(p, what):
@@ -152,12 +163,12 @@ def main():
     args = ap.parse_args()
 
     cfg = load_config(resolve(args.config))
-    out = resolve(cfg["out_dir"])
+    out = out_path(cfg["out_dir"])
     site_dir = os.path.join(out, "site")
     certs_dir = os.path.join(site_dir, "certs")
     img_dir = os.path.join(out, "images")
 
-    with open(args.csv, newline="", encoding="utf-8-sig") as f:
+    with open(resolve(args.csv), newline="", encoding="utf-8-sig") as f:
         rows = [r for r in csv.DictReader(f) if (r.get("name") or "").strip()]
     if not rows:
         sys.exit("No rows found. The CSV needs a 'name' column.")
@@ -173,11 +184,17 @@ def main():
     used = set(existing.values())
 
     links = []
+    done = set()
+    used_files = set()
     for r in rows:
         name = " ".join(r["name"].split())
         workshop = (r.get("workshop") or "").strip() or cfg["workshop"]
         date = (r.get("date") or "").strip() or cfg["date"]
         key = (name, workshop, date)
+        if key in done:
+            print(f"Skipping duplicate row: {name}")
+            continue
+        done.add(key)
         if key not in existing:
             existing[key] = new_id(cfg["id_prefix"], used)
             used.add(existing[key])
@@ -187,14 +204,18 @@ def main():
         with open(os.path.join(certs_dir, cid + ".json"), "w", encoding="utf-8") as f:
             json.dump(rec, f, ensure_ascii=False, indent=2)
 
+        fname = safe_name(name)
+        if fname in used_files:
+            fname += "_" + cid
+        used_files.add(fname)
         cert_img = draw_cert(cfg, rec, template, name_font_path, id_font)
-        cert_img.save(os.path.join(img_dir, safe_name(name) + ".png"), optimize=True)
+        cert_img.save(os.path.join(img_dir, fname + ".png"), optimize=True)
         cert_img.save(os.path.join(certs_dir, rec["image"]), optimize=True)  # shown on the page
 
         links.append({"name": name, "id": cid,
                       "verify_link": f"{cfg['base_url']}?id={cid}",
                       "image_link": f"{cfg['base_url']}certs/{rec['image']}",
-                      "file": safe_name(name) + ".png"})
+                      "file": fname + ".png"})
 
     # list of everyone with their links (utf-8-sig so Excel reads names correctly)
     with open(os.path.join(out, "links.csv"), "w", newline="", encoding="utf-8-sig") as f:
@@ -206,7 +227,7 @@ def main():
     shutil.copy(os.path.join(HERE, "verify", "index.html"),
                 os.path.join(site_dir, "index.html"))
     build_directory(cfg, links, site_dir)
-    print(f"Made {len(rows)} certificates in {img_dir}")
+    print(f"Made {len(links)} certificates in {img_dir}")
     print(f"Links list: {os.path.join(out, 'links.csv')}")
     print(f"Upload everything in {site_dir} to {cfg['base_url']}")
 

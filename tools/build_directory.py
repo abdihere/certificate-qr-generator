@@ -14,7 +14,7 @@ a = ap.parse_args()
 cfg = mc.load_config(mc.resolve(a.config))
 with open(a.links_csv, newline="", encoding="utf-8-sig") as f:
     links = list(csv.DictReader(f))
-site = os.path.join(mc.resolve(cfg["out_dir"]), "site")
+site = os.path.join(mc.out_path(cfg["out_dir"]), "site")
 os.makedirs(site, exist_ok=True)
 mc.build_directory(cfg, links, site)
 print("Wrote", os.path.join(site, "find.html"))

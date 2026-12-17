@@ -17,7 +17,7 @@ ap.add_argument("links_csv")
 ap.add_argument("--config", default="configs/demo.json")
 a = ap.parse_args()
 cfg = mc.load_config(mc.resolve(a.config))
-certs = os.path.join(mc.resolve(cfg["out_dir"]), "site", "certs")
+certs = os.path.join(mc.out_path(cfg["out_dir"]), "site", "certs")
 os.makedirs(certs, exist_ok=True)
 n = 0
 with open(a.links_csv, newline="", encoding="utf-8-sig") as f:
