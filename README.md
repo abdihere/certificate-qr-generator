@@ -32,7 +32,7 @@ certqr serve          # try the website on your computer
 
 ## Install
 
-Needs Python 3.9 or newer.
+Needs Python 3.10 or newer.
 
 ```bash
 pip install git+https://github.com/abdihere/certificate-qr-generator
