@@ -1,117 +1,137 @@
-# certificate-qr-generator
+# certificate-qr-generator (`certqr`)
 
-Make **certificate images in bulk** from a blank template and a list of names. Every certificate gets a **unique ID** and a **QR code**. Scanning the QR opens a **verification page** on your own website that shows the certificate and confirms it is genuine. A second page, **`find.html`**, lets people look up their own name and get their certificate link, so you can hand out one link instead of 60 files.
+Make **certificates in bulk** from a blank template and a list of names. Every certificate gets a **unique ID** and a **QR code**. Scanning the QR opens a **verification page** on your own website that shows the certificate and confirms it is genuine. A second page, **`find.html`**, lets people look up their own name, so you hand out one link instead of 60 files.
 
-No server and no database: everything you upload is static files.
+No server and no database: what you upload is a folder of static files.
 
 ![Example certificate](docs/example-certificate.png)
 
+```bash
+pip install git+https://github.com/abdihere/certificate-qr-generator
+certqr init myevent && cd myevent
+certqr preview        # check the layout
+certqr make --pdf     # images, PDFs and the website
+certqr serve          # try the website on your computer
+```
+
 ## Contents
 
-- [What you get](#what-you-get)
+- [Install](#install)
 - [Quick start](#quick-start)
-- [Run it on NixOS / Nix](#run-it-on-nixos--nix)
 - [Using your own template](#using-your-own-template)
-- [The people list (CSV)](#the-people-list-csv)
-- [Config reference](#config-reference)
+- [The list of people](#the-list-of-people)
+- [Editing the list later](#editing-the-list-later)
+- [Settings](#settings)
+- [Commands](#commands)
 - [Publishing: what to upload](#publishing-what-to-upload)
-- [The verification page (`index.html`)](#the-verification-page-indexhtml)
-- [The find-your-name page (`find.html`)](#the-find-your-name-page-findhtml)
-- [The links list (`links.csv`)](#the-links-list-linkscsv)
-- [Editing the list of people](#editing-the-list-of-people)
+- [The two web pages](#the-two-web-pages)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and security notes](#privacy-and-security-notes)
+- [Upgrading from `make_certificates.py`](#upgrading-from-make_certificatespy)
 - [Project layout](#project-layout)
 
-## What you get
+## Install
 
-Running the script once produces:
+Needs Python 3.9 or newer.
 
-```
-output/<name>/
-├── images/                 certificate PNGs, one per person  (for emailing / printing)
-├── people.csv              the master list: name, workshop, date, id  (edit this, see below)
-├── links.csv               name, ID, verification link, image link  (keep for yourself)
-└── site/                   everything to upload to your website
-    ├── index.html          verification page, opened by the QR code
-    ├── find.html           searchable list of names, the page you hand out
-    └── certs/
-        ├── <ID>.json       the record the verification page reads
-        └── <ID>.png        the certificate image shown on the page
+```bash
+pip install git+https://github.com/abdihere/certificate-qr-generator
+# or, to keep it in its own environment:
+pipx install git+https://github.com/abdihere/certificate-qr-generator
+# to read .xlsx lists as well:
+pip install "certqr[xlsx] @ git+https://github.com/abdihere/certificate-qr-generator"
 ```
 
-How the pieces fit:
+**Nix / NixOS**, nothing to install:
 
-| Who | Uses | For |
-|-----|------|-----|
-| Participant | `find.html` | type name, then **View** or **Download** their certificate |
-| Anyone who scans a certificate | `index.html?id=<ID>` (via the QR) | see "✓ Verified" with the name, workshop, date and the certificate itself |
-| You | `images/`, `links.csv`, `people.csv` | send certificates directly, mail-merge links, or edit the list later |
+```bash
+nix run github:abdihere/certificate-qr-generator -- init myevent
+nix profile install github:abdihere/certificate-qr-generator     # keep `certqr` around
+```
+
+From a checkout: `pip install -e .`, or `nix develop` / `nix-shell` and then `python -m certqr ...`.
+
+Check it works: `certqr --version`.
 
 ## Quick start
 
 ```bash
-git clone https://github.com/abdihere/certificate-qr-generator.git
-cd certificate-qr-generator
-
-python3 -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-
-python make_certificates.py --config configs/demo.json examples/people.csv
+certqr init myevent
+cd myevent
 ```
 
-The demo writes to `output/demo/`. Open `output/demo/images/` to see the certificates.
+This makes a folder with everything needed for a first run:
 
-## Run it on NixOS / Nix
-
-Nothing to `pip install`. Pick one:
-
-```bash
-# 1. dev shell (shell.nix): Python with Pillow and qrcode
-nix-shell
-python make_certificates.py --config configs/demo.json examples/people.csv
-
-# 2. flakes: dev shell
-nix develop
-python make_certificates.py --config configs/demo.json examples/people.csv
-
-# 3. flakes: run directly, no checkout needed
-nix run github:abdihere/certificate-qr-generator -- \
-  --config configs/demo.json examples/people.csv
-
-# 4. no files at all
-nix-shell -p 'python3.withPackages (ps: [ ps.pillow ps.qrcode ])' \
-  --run 'python make_certificates.py --config configs/demo.json examples/people.csv'
+```
+myevent/
+├── certqr.json     settings: website address, texts, positions
+├── people.csv      the names, one per line
+├── template.png    an example blank certificate (replace it with yours)
+└── fonts/          two free example fonts
 ```
 
-With `nix run`, paths you pass (`--config`, the CSV) are looked up in your current folder first, then inside the bundled repo, and output always goes to `./output/` in your current folder. For your own event, run it from a folder that holds your template and fonts.
+1. Open `certqr.json` and set at least `base_url` (the web folder you'll upload to), `issuer` and `workshop`.
+2. Put your names in `people.csv` (or use an Excel/Google Sheets export, see [below](#the-list-of-people)).
+3. Run:
+
+   ```bash
+   certqr preview         # output/preview.png: one certificate with a pixel grid
+   certqr make --pdf      # all certificates
+   certqr serve           # then open http://localhost:8000/find.html
+   ```
+
+`make` writes:
+
+```
+output/
+├── images/                one PNG per person (to email or print)
+├── pdf/                   one PDF per person + all-certificates.pdf (with --pdf)
+├── links.csv              name, ID, verification link, image link (for a mail merge)
+└── site/                  everything to upload to your website
+    ├── index.html         verification page, opened by the QR code
+    ├── find.html          searchable list of names, the page you hand out
+    └── certs/<ID>.json    one record per certificate
+        certs/<ID>.png     the certificate shown on the page
+```
+
+and saves each person's ID into an `id` column in `people.csv`. That column is what keeps a person's QR code the same when you run again.
+
+| Who | Uses | For |
+|-----|------|-----|
+| Participant | `find.html` | type their name, then **View** or **Download** their certificate |
+| Anyone who scans a certificate | `index.html?id=<ID>` (via the QR) | see "✓ Verified" with name, workshop, date and the certificate |
+| You | `images/`, `pdf/`, `links.csv` | send certificates directly, print them, or mail-merge links |
 
 ## Using your own template
 
 1. Export a **blank** certificate (no name, no QR, no ID) from Canva or similar, as PNG or JPG. About 2000 px wide works well.
-2. Leave empty space where the name, QR code and ID will go, for example a "Verifiable with ID:" label with room under it.
-3. Make a folder `private/` for your files. It is **git-ignored**, so real names, templates and licensed fonts never reach GitHub:
+2. Leave empty space where the name, the QR code and the ID go, e.g. a "Verifiable with ID:" label with room under it.
+3. Save it in your event folder and set `"template"` in `certqr.json`. Put your font files there too and set `"name_font"` / `"id_font"`.
+4. Run `certqr preview` and open `output/preview.png`:
 
-   ```
-   private/template.jpg
-   private/Archibarzo.ttf        (your name font)
-   private/people.csv
-   private/myevent.json          (your config, copied from configs/demo.json)
-   ```
-4. Edit the config (see the [reference](#config-reference)): the website address, text, file paths and the pixel positions of the name, QR and ID.
-5. Run:
+   ![Preview with guides](docs/preview.png)
 
-   ```bash
-   python make_certificates.py --config private/myevent.json private/people.csv
-   ```
-6. Open one image in `output/<out_dir>/images/`. If something is off, adjust the coordinates and run again. Re-running is safe: people keep their IDs.
+   The grid numbers are pixels of your template. The **red box** is where the name goes (it shrinks to fit the box width), **blue** is the QR code, **green** is the baseline the ID sits on, **orange** marks any extra text. Move things by changing `name_center`, `qr_box` and `id_pos`, and run `certqr preview` again. It uses the longest name in your list, so you see the hardest case. `--name "Someone"` tries a specific name, `--clean` drops the guides, `--open` opens the image.
 
-All positions are **pixels of your template image**. To find a spot, open the template in any image viewer and read the cursor coordinates.
+5. When it looks right, `certqr make`.
 
-## The people list (CSV)
+**Names in other scripts.** If some names use letters your name font doesn't have (for example Persian or Arabic names with a Latin script font), `certqr` warns you and names them. Set `"name_font_fallback"` to a font that has those letters (e.g. [Vazirmatn](https://github.com/rastikerdar/vazirmatn) or Noto Sans Arabic): those names are drawn with it, the rest keep the main font. Right-to-left letters are joined and ordered correctly when Pillow has text shaping (libraqm); `certqr` warns if yours doesn't.
 
-A CSV with a header row. Only `name` is required:
+**Text that differs per person.** Anything besides the name, e.g. a grade or the date when people attended different sessions, goes in `extra_text`. Each item draws a line of text, filled from the person's row:
+
+```json
+"extra_text": [
+  { "text": "Score: {score}", "pos": [1630, 1100], "size": 30, "color": "#1B2B44" },
+  { "text": "{workshop}, {date}", "pos": [1000, 800], "size": 38, "max_width": 1400,
+    "font": "fonts/MySerif.ttf" }
+]
+```
+
+Placeholders: `{name}`, `{id}`, `{workshop}`, `{date}`, `{issuer}` and any column in your list (header in lower case, e.g. a `Score` column is `{score}`). Optional keys: `font` (default: `id_font`), `size` (32), `color`, `anchor` (`"mm"` = centred on `pos`; `"ls"` = left end of the baseline; see Pillow's [text anchors](https://pillow.readthedocs.io/en/stable/handbook/text-anchors.html)), `max_width` (shrink to fit).
+
+## The list of people
+
+A **CSV** or an **Excel `.xlsx`** file with a header row. Only a `name` column is needed:
 
 ```csv
 name,workshop,date,id
@@ -119,108 +139,16 @@ Ada Lovelace,,,
 Grace Hopper,Advanced Course,2026-12-01,
 ```
 
-- `workshop` and `date` are optional per person. Blank means the config's `workshop` and `date`.
-- `id` is optional and normally blank the first time. After a run, the script writes `output/<name>/people.csv` with every person's ID filled in. **Use that file as your list from then on**; see [Editing the list of people](#editing-the-list-of-people).
-- Extra spaces in names are cleaned up.
-- If the same person appears twice (same ID, or same name, workshop and date), the second row is skipped with a message. To issue two different people with the same name, give them different workshop or date text.
-- Save the file as UTF-8. Names with accents work, as long as your name font has those letters.
+- Column names are not case-sensitive (`Name` works). Instead of `name` you can have `first name` and `last name` columns, e.g. from a Google Form.
+- Any delimiter works (`,` `;` tab), so CSVs saved by Excel in any language are fine. Other columns (email, phone…) are ignored unless you use them in `extra_text`, and they are never published.
+- `workshop` and `date` are optional per person; empty means the value from `certqr.json`.
+- `id` is filled in by `certqr make` (with `"write_ids": true`, the default in `certqr init`). IDs are not written into `.xlsx` files; `output/people.csv` gets them instead, so use that CSV as your list from then on (or copy the `id` column into your sheet).
+- Extra spaces in names are cleaned up. Names in any language work if the font has the letters.
+- The same person twice (same ID, or same name, workshop and date) is skipped with a message. Two different people with the same name need different workshop or date text.
 
-## Config reference
+## Editing the list later
 
-| Key | Meaning |
-|-----|---------|
-| `base_url` | Folder on your website where `site/` will be uploaded. The QR codes link here. A trailing `/` is added if missing |
-| `issuer` | Shown on the verification page as "Issued by" |
-| `workshop`, `date` | Defaults for everyone. `workshop` is also the heading of `find.html` |
-| `id_prefix` | Start of every ID, e.g. `EP26` gives `EP26-K7QD-3MXA` |
-| `template` | Blank certificate image |
-| `name_font`, `id_font` | `.ttf` / `.otf` files |
-| `name_center` | `[x, y]` centre of the name |
-| `name_max_size`, `name_max_width` | The name starts at this font size and shrinks until it fits this width |
-| `name_color` | Name colour, e.g. `"#1B2B44"` |
-| `qr_box` | `[x, y]` top-left corner of the QR code |
-| `qr_size` | QR size in pixels. Rounded down to whole pixels per module for sharp edges. Keep it above ~130 px on a 2000 px template |
-| `id_pos` | `[x, y]` left end of the ID's baseline. Put it directly under your "Verifiable with ID:" label |
-| `id_size`, `id_color` | ID font size and colour |
-| `out_dir` | Output folder, relative to where you run the command |
-
-Paths in a config are looked up relative to where you run the command, then relative to the repo.
-
-## Publishing: what to upload
-
-Upload everything inside `output/<name>/site/` to the folder in `base_url`, keeping the structure:
-
-```
-<base_url>index.html
-<base_url>find.html
-<base_url>certs/<ID>.json
-<base_url>certs/<ID>.png
-```
-
-Any static host works: shared hosting, Netlify, GitHub Pages. Do **not** upload `links.csv` or `images/`.
-
-Then check three things:
-
-1. `<base_url>find.html` loads and lists names.
-2. **View** opens a certificate with "✓ Verified".
-3. Scan a QR code from a generated image with your phone.
-
-## The verification page (`index.html`)
-
-This is what the QR code opens: `<base_url>?id=<ID>`.
-
-- It reads the ID from the address, loads `certs/<ID>.json`, and shows **✓ Verified certificate** with the name, workshop, date, issuer and ID, then the certificate image with a **Download certificate** button.
-- An unknown or mistyped ID shows **Not verified**, and an address with no ID asks you to scan a QR code.
-- It works from any static host and in light or dark mode.
-
-## The find-your-name page (`find.html`)
-
-`find.html` is a one-page lookup for your participants. Hand out its address, for example `https://your-site.org/certificates/myevent/find.html`, and put it on a slide, a poster or in an email.
-
-What people see:
-
-- The workshop title and a search box, with all names listed alphabetically below it.
-- Typing filters the list as you go. It ignores capital letters and accents, and word order doesn't matter, so `broujerdi negar` finds "Negar Hajireza Broujerdi". A counter shows how many names match.
-- Each name has **View**, which opens their verification page with the certificate, and **Download**, which saves the PNG.
-- If nothing matches, it suggests checking the spelling or searching just a first or last name.
-- It works on phones, in dark mode, and needs no login.
-
-How it works:
-
-- It is a static file. The list of names is written **inside** the HTML when you run the script, so there is no server and no extra request to load the list.
-- Its buttons point to `./?id=<ID>` and `certs/<ID>.png`, so `find.html` must sit in the same folder as `index.html` and `certs/`. If **View** or **Download** gives a 404, that is almost always the cause.
-- It is rebuilt every time you run `make_certificates.py`, so it always matches your current list. Edit `people.csv` and re-run to add or remove names (see [Editing the list of people](#editing-the-list-of-people)). To rebuild only this page from an existing `links.csv`:
-
-  ```bash
-  python tools/build_directory.py --config private/myevent.json output/myevent/links.csv
-  ```
-- To change its look or wording, edit `verify/find.html` (the colours are variables at the top) and re-run. Keep the line `var DATA = /*__DATA__*/ ...`, because the script replaces it with the names.
-
-It has `noindex` set so search engines should skip it, but **anyone with the link can see every name on it**. See the [privacy notes](#privacy-and-security-notes).
-
-## The links list (`links.csv`)
-
-`output/<name>/links.csv` has one row per person:
-
-| Column | Example |
-|--------|---------|
-| `name` | Ada Lovelace |
-| `id` | `EP26-K7QD-3MXA` |
-| `verify_link` | `https://…/?id=EP26-K7QD-3MXA` |
-| `image_link` | `https://…/certs/EP26-K7QD-3MXA.png` |
-| `file` | `Ada_Lovelace.png` (the local file in `images/`) |
-
-Open it in Excel or Sheets for a mail merge, or to send each person their own link. It is saved with a BOM so Excel reads non-English names correctly. Keep it private; it is not part of `site/`.
-
-## Editing the list of people
-
-After the first run, `output/<name>/people.csv` is your **master list**. It has the same columns as the input, plus each person's `id`. To change anything, edit that file (Excel, Sheets or a text editor) and run again with it as the input:
-
-```bash
-python make_certificates.py --config private/myevent.json output/myevent/people.csv
-```
-
-The `id` column is what ties a row to a certificate, so each person's QR code keeps working through edits. The script always prints a summary first, for example:
+Edit `people.csv` and run `certqr make` again. The script prints what will change first:
 
 ```
 5 people: 1 new, 1 changed, 3 unchanged, 1 no longer in the list
@@ -229,66 +157,152 @@ The `id` column is what ties a row to a certificate, so each person's QR code ke
   - Alan Turing  (EP26-ERAM-KQN4)
 ```
 
-Add `--dry-run` to see that summary **without writing anything**. It's a good habit before a real run.
+`certqr make --dry-run` shows that summary **without writing anything**.
 
 | I want to… | Do this in `people.csv` | Result |
 |------------|-------------------------|--------|
-| **Add** a person | Add a row with the name, leave `id` empty | Gets a new ID and certificate |
-| **Fix a typo** or change a name | Edit the `name`, **keep the `id`** | Same ID and QR code; the image and verification page show the new name |
+| **Add** a person | Add a row, leave `id` empty | New ID and certificate |
+| **Fix a typo** or change a name | Edit the name, **keep the `id`** | Same ID and QR code; image and page show the new name |
 | Change someone's workshop or date | Edit it, keep the `id` | Same as above |
-| **Remove** a person from the handout list | Delete their row | They disappear from `find.html` and `links.csv`, but their certificate **stays online and still verifies** |
-| **Revoke** a certificate | Delete the row and run with `--prune` | Their `.json` and `.png` are deleted, so their QR code now says "Not verified" |
+| **Remove** a person from the handout | Delete their row | Gone from `find.html` and `links.csv`, but their certificate **still verifies** |
+| **Revoke** a certificate | Delete the row, run `certqr make --prune` | Their record and image are deleted; their QR now says "Not verified" |
 
-After any edit, upload the **whole `site/` folder again**: new `certs/` files, the changed ones, and the new `find.html`. Re-uploading is safe.
+Then upload the **whole `site/` folder again**. Re-uploading is safe.
 
 Things to know:
 
-- **Always run with the full list.** If you pass a CSV of only the new people, everyone else counts as "no longer in the list" and `find.html` would show only the new ones. (Nothing is deleted unless you also pass `--prune`.)
-- **Renaming without the `id`** is treated as removing one person and adding another, which creates a new ID and QR code. The summary shows this as a `+` and a `-`, which is the sign to stop and add the `id` back.
-- `images/` is cleared and rebuilt on every run, so don't keep your own files in it.
-- **Don't delete `output/<name>/site/certs/`.** It is the record of what you've issued. If you lost it but still have an old `links.csv` or `people.csv`, restore the IDs first, once, before running the generator:
+- **Always run with the full list.** A list of only the new people makes everyone else "no longer in the list" (nothing is deleted without `--prune`, but `find.html` would only show the new ones).
+- **Renaming without the `id`** counts as removing one person and adding another, with a new QR code. The summary then shows a `+` and a `-`: put the `id` back.
+- `images/` and `pdf/` are rebuilt on every run; don't keep your own files there.
+- **Don't delete `output/site/certs/`.** It is the record of what you've issued. If you lost it but still have an old `links.csv` or `people.csv` with IDs: `certqr import-ids old-links.csv`, then `certqr make`.
 
-  ```bash
-  python tools/import_links.py --config private/myevent.json path/to/links.csv
-  ```
+## Settings
+
+`certqr.json`. Paths are relative to the folder the config is in (then the current folder).
+
+| Key | Meaning |
+|-----|---------|
+| `base_url` | Web folder where `output/site/` will be uploaded. The QR codes link here. **Required** |
+| `issuer` | Shown on the verification page as "Issued by" |
+| `workshop`, `date` | Defaults for everyone. `workshop` is also the heading of `find.html` |
+| `id_prefix` | Start of every ID, e.g. `EP26` gives `EP26-K7QD-3MXA`. A-Z, 0-9 and `-` |
+| `people` | The list used when you don't name one on the command line, e.g. `"people.csv"` |
+| `write_ids` | `true`: save IDs into the list's `id` column. `false`: write `output/people.csv` instead |
+| `template` | Blank certificate image. **Required** |
+| `name_font`, `id_font` | `.ttf` / `.otf` files. **Required** |
+| `name_font_fallback` | Font for names that `name_font` can't draw (other scripts) |
+| `name_center` | `[x, y]` centre of the name |
+| `name_max_size`, `name_max_width` | The name starts at this size and shrinks until it fits this width |
+| `name_min_size` | Smallest size the name may shrink to (default 20) |
+| `name_color` | e.g. `"#1B2B44"` |
+| `qr_box` | `[x, y]` top-left corner of the QR code |
+| `qr_size` | QR size in pixels, rounded down to whole pixels per module for sharp edges. Keep it above ~130 px on a 2000 px template |
+| `id_pos` | `[x, y]` left end of the ID's baseline. Put it right under your "Verifiable with ID:" label |
+| `id_size`, `id_color` | ID font size and colour |
+| `extra_text` | Extra lines of text per person, see [above](#using-your-own-template) |
+| `pdf_paper` | Page size for `--pdf`: `"A4"` (default), `"A3"`, `"A5"`, `"Letter"`, `"Legal"`, or the long side in mm. The page keeps the template's proportions |
+| `out_dir` | Output folder, relative to where you run the command (default `output`) |
+
+Keys starting with `//` or `_` are comments. Misspelled keys get a warning.
+
+## Commands
+
+| Command | Does |
+|---------|------|
+| `certqr init [folder]` | New event folder with a config, list, example template and fonts. Never overwrites your files (`--force` replaces only `certqr.json`) |
+| `certqr preview [list]` | One certificate with a pixel grid and layout guides → `output/preview.png`. `--name`, `--clean`, `--open`, `-o FILE` |
+| `certqr make [list]` | All certificates, `links.csv` and the website. `--pdf`, `--dry-run`, `--prune` |
+| `certqr serve` | Serves `output/site/` at `http://localhost:8000` to check the pages. `--host 0.0.0.0` to open it from a phone on the same Wi-Fi |
+| `certqr list [text]` | Lists issued certificates, or finds them by part of a name or ID. `--links` adds the verification links |
+| `certqr import-ids FILE` | Restores issued IDs from an old `links.csv` / `people.csv` |
+
+Every command takes `-c FILE` / `--config FILE` to use a config other than `certqr.json` in the current folder. `certqr <command> -h` shows all options.
+
+## Publishing: what to upload
+
+Upload everything inside `output/site/` to the folder in `base_url`, keeping the structure:
+
+```
+<base_url>index.html
+<base_url>find.html
+<base_url>certs/<ID>.json
+<base_url>certs/<ID>.png
+```
+
+Any static host works: shared hosting, GitHub Pages, Netlify, Cloudflare Pages. Do **not** upload `links.csv`, `images/` or `pdf/`.
+
+Then check three things:
+
+1. `<base_url>find.html` loads and lists names.
+2. **View** opens a certificate with "✓ Verified".
+3. Scan a QR code from a generated image with your phone.
+
+## The two web pages
+
+**Verification page (`index.html`).** This is what the QR code opens: `<base_url>?id=<ID>`. It loads `certs/<ID>.json` and shows **✓ Verified certificate** with the name, workshop, date, issuer and ID, then the certificate with a **Download** link. An unknown ID shows **Not verified**. Works on phones and in dark mode.
+
+**Find-your-name page (`find.html`).** Hand out its address, e.g. on a slide or in an email. People see the workshop title, a search box and all names. Search ignores capitals and accents, and word order doesn't matter (`hopper grace` finds "Grace Hopper"). Each name has **View** and **Download**.
+
+- The names are written **inside** `find.html` by `certqr make`, so there's no server and no extra request. It is rebuilt on every run.
+- Its buttons point to `./?id=<ID>` and `certs/<ID>.png`, so `find.html` must sit in the same folder as `index.html` and `certs/`.
+- To change the look or wording, edit `certqr/assets/verify/*.html` in a checkout (colours are variables at the top) and reinstall. Keep the line `var DATA = /*__DATA__*/ ...` in `find.html`.
+
+`links.csv` has one row per person: `name`, `id`, `verify_link`, `image_link`, `file` (the PNG in `images/`). Use it for a mail merge to send each person their own link. It is saved with a BOM so Excel shows non-English names correctly. Keep it private.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---------|-----|
-| `Name font not found` / `Template not found` | Check the paths in your config. They are relative to where you run the command |
-| The QR scans but the page says "Certificate not found" | The `certs/` folder or the `.json` file wasn't uploaded, or `base_url` differs from the real address |
+| `No certqr.json in this folder` | `cd` into your event folder, or pass `--config path/to/certqr.json` |
+| `needs a column called 'name'` | Rename the column with the names to `name` |
+| `... not found` | Check the paths in `certqr.json`. They are relative to the config's folder |
+| `has no letters for ...` / names show as boxes | The font lacks those characters. Set `name_font_fallback`, or use another font |
+| `could not save the IDs into people.csv` | The file is open in Excel. Close it and run again |
+| QR scans but the page says "Certificate not found" | `certs/` or the `.json` wasn't uploaded, or `base_url` differs from the real address |
 | `find.html` lists names but **View**/**Download** give 404 | `find.html` isn't in the same folder as `index.html` and `certs/` |
-| Name looks wrong or letters are missing | The font lacks those characters. Try another font |
-| Name overlaps other text | Lower `name_max_size`, or move `name_center` |
-| QR is hard to scan | Increase `qr_size`, or make sure it sits on a plain light background |
-| IDs changed after re-running | `site/certs/` was missing. Use `tools/import_links.py` next time |
-| Someone got a new ID after I fixed their name | You edited the name but removed or blanked the `id`. Put it back |
-| `find.html` shows only some people | You ran with a partial CSV. Use the full `people.csv` |
+| Name overlaps other text | Lower `name_max_size` or `name_max_width`, or move `name_center`. Check with `certqr preview` |
+| QR is hard to scan | Increase `qr_size`, or put it on a plain light background |
+| Someone got a new ID after I fixed their name | The `id` was removed or blanked. Put it back |
+| IDs changed after re-running | `output/site/certs/` was missing. Use `certqr import-ids` with an old `links.csv` |
+| `find.html` shows only some people | You ran with a partial list. Use the full one |
 
 ## Privacy and security notes
 
-- Both public pages show **names**. `find.html` shows all names at once; the verification page shows one name per ID. If your participants shouldn't be listed together, don't upload `find.html` and hand out individual links from `links.csv` instead.
-- IDs are random (about 40 bits of randomness each), so they can't be guessed from one another.
-- Verification proves that an ID is on your list. It doesn't stop someone from copying someone else's certificate image together with its QR code, which is why the page shows the name next to the certificate.
-- Removing someone from the list does not take their certificate offline; use `--prune` for that.
-- Only the name, workshop, date, issuer and certificate image are published. Don't put sensitive data in extra CSV columns.
+- Both public pages show **names**. `find.html` shows all names at once; the verification page shows one name per ID. If participants shouldn't be listed together, don't upload `find.html`; send individual links from `links.csv` instead.
+- Only the name, workshop, date, issuer and the certificate image are published. Other columns in your list (email etc.) are never written to `site/`, except text you print on the certificate with `extra_text`.
+- IDs are random (about 40 bits each), so they can't be guessed from one another.
+- Verification proves that an ID is on your list. It doesn't stop someone from copying another person's certificate and QR code, which is why the page shows the name next to the certificate.
+- Removing someone from the list does not take their certificate offline; `--prune` does.
+- Keep real lists and licensed fonts out of git. Inside a checkout of this repo, `private/` is git-ignored for that.
+
+## Upgrading from `make_certificates.py`
+
+Old commands still work, from anywhere:
+
+```bash
+python make_certificates.py --config private/myevent.json private/people.csv
+```
+
+`python tools/build_directory.py` is gone (`make` rebuilds `find.html`), and `python tools/import_links.py` is now `certqr import-ids`. To move an existing event to the new layout: put the config, template, fonts and list in one folder, rename the config to `certqr.json`, make its paths relative to that folder, add `"people": "people.csv"` and `"write_ids": true`, and use `output/<name>/people.csv` (which has the IDs) as `people.csv`. Keep `out_dir` pointing at your existing output so `site/certs/` is reused.
 
 ## Project layout
 
 ```
-make_certificates.py     the generator
-configs/demo.json        example config
-verify/index.html        verification page
-verify/find.html         find-your-name page
-examples/                demo template and names
-fonts/                   demo fonts (SIL OFL), see fonts/README.md
-tools/                   demo template drawer, find-page rebuilder, ID importer
-shell.nix, flake.nix     Nix / NixOS support
-.github/workflows/       CI: builds the demo on every push
-private/                 your templates, names and licensed fonts (git-ignored)
+certqr/                  the package (`certqr` command)
+  cli.py                 commands
+  build.py               IDs, plan, writing output
+  people.py              reading CSV / xlsx lists, saving IDs back
+  render.py              drawing certificates and the preview
+  pdf.py                 small streaming PDF writer
+  site.py                verification + find pages
+  assets/                web pages, demo template, demo config, fonts (SIL OFL)
+make_certificates.py     old entry point, same as `certqr make`
+tests/                   pytest suite
+tools/                   script that draws the demo template
+flake.nix, shell.nix     Nix / NixOS
+.github/workflows/       CI: tests on Linux, macOS, Windows
 ```
 
 ## License
 
-MIT for the code. Bundled fonts are SIL Open Font License; see `fonts/README.md`.
+MIT for the code. Bundled fonts are SIL Open Font License; see `certqr/assets/fonts/README.md`.

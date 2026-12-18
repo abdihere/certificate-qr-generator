@@ -65,6 +65,13 @@ var DATA = /*__DATA__*/ {"title":"","issuer":"","people":[]};
 
   var list = document.getElementById("list"), count = document.getElementById("count"), q = document.getElementById("q");
 
+  function fileName(s) {
+    var out;
+    try { out = s.replace(new RegExp("[^\\p{L}\\p{N}._-]+", "gu"), "_"); }
+    catch (e) { out = s.replace(/[^A-Za-z0-9._-]+/g, "_"); }
+    return out.replace(/^[._]+|[._]+$/g, "") || "certificate";
+  }
+
   function mk(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -88,7 +95,7 @@ var DATA = /*__DATA__*/ {"title":"","issuer":"","people":[]};
       var b = mk("span", "btns");
       var v = mk("a", "btn", "View"); v.href = "./?id=" + encodeURIComponent(p.i);
       var d = mk("a", "btn alt", "Download"); d.href = "certs/" + encodeURIComponent(p.i) + ".png";
-      d.setAttribute("download", p.n.replace(/[^A-Za-z0-9._-]+/g, "_") + ".png");
+      d.setAttribute("download", fileName(p.n) + ".png");
       b.appendChild(v); b.appendChild(d); li.appendChild(b);
       list.appendChild(li);
     });

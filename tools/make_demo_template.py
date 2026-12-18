@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the generic demo template (examples/template.png). Not needed for real use:
+"""Draws the generic demo template (certqr/assets/examples/template.png). Not needed for real use:
 export your own blank certificate (no name, no QR, no ID) from Canva or similar."""
 from PIL import Image, ImageDraw, ImageFont
 
@@ -35,4 +35,4 @@ d.line([1470, 950, 1790, 950], fill=NAVY, width=4)
 t((1630, 975), "John Director", SERIF, 30, NAVY)
 t((1630, 1013), "Program Director", SERIF, 28, GREEN)
 t((297, 1122), "Verifiable with ID:", SANS, 24, GRAY, anchor="ls")
-img.save("examples/template.png")
+img.save("certqr/assets/examples/template.png")

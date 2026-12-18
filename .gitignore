@@ -1,6 +1,11 @@
 venv/
 .venv/
 __pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+result
 output/
 # real templates, participant lists and licensed fonts stay local
 private/*

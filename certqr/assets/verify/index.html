@@ -33,6 +33,7 @@
 <body>
   <main class="card" id="card">
     <div class="badge">Checking&hellip;</div>
+    <noscript><p class="sub">This page needs JavaScript to check the certificate.</p></noscript>
   </main>
 
 <script>
@@ -45,6 +46,13 @@
     if (cls) e.className = cls;
     if (text !== undefined) e.textContent = text;
     return e;
+  }
+
+  function fileName(s) {
+    var out;
+    try { out = s.replace(new RegExp("[^\\p{L}\\p{N}._-]+", "gu"), "_"); }
+    catch (e) { out = s.replace(/[^A-Za-z0-9._-]+/g, "_"); }
+    return out.replace(/^[._]+|[._]+$/g, "") || "certificate";
   }
 
   function fail(title, msg) {
@@ -70,6 +78,7 @@
       var dl = el("dl");
       [["Workshop", rec.workshop], ["Date", rec.date],
        ["Issued by", rec.issuer], ["Certificate ID", rec.id]].forEach(function (p) {
+        if (!p[1]) return;
         var row = el("div", "row");
         row.appendChild(el("dt", "", p[0]));
         row.appendChild(el("dd", p[0] === "Certificate ID" ? "id" : "", p[1]));
@@ -85,7 +94,7 @@
         box.appendChild(img);
         var a = el("a", "dl", "Download certificate");
         a.href = "certs/" + rec.image;
-        a.setAttribute("download", rec.name.replace(/[^A-Za-z0-9._-]+/g, "_") + ".png");
+        a.setAttribute("download", fileName(rec.name) + ".png");
         box.appendChild(a);
         card.appendChild(box);
       }

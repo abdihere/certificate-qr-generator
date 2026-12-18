@@ -1,39 +1,30 @@
-name: demo build
+name: tests
 on: [push, pull_request]
+
 jobs:
-  demo:
-    runs-on: ubuntu-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -r requirements.txt
-      - name: Generate the demo certificates
-        run: python make_certificates.py --config configs/demo.json examples/people.csv
-      - name: Check outputs
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ".[xlsx,test]"
+      - run: pytest -q
+      - name: Quick start from the README
+        shell: bash
         run: |
-          test -f output/demo/links.csv
-          test -f output/demo/site/index.html
-          test -f output/demo/site/find.html
-          test "$(ls output/demo/images | wc -l)" -eq 5
-          test "$(ls output/demo/site/certs/*.json | wc -l)" -eq 5
-      - name: Re-run keeps the same IDs
-        run: |
-          cp output/demo/links.csv /tmp/before.csv
-          python make_certificates.py --config configs/demo.json examples/people.csv
-          diff /tmp/before.csv output/demo/links.csv
-      - name: Editing the list keeps IDs
-        run: |
-          python - <<'PY'
-          import csv
-          rows = list(csv.DictReader(open("output/demo/people.csv", encoding="utf-8-sig")))
-          rows[0]["name"] = "Ada King Lovelace"          # rename, same id
-          rows.pop()                                      # remove last person
-          rows.append({"name": "New Person", "workshop": "", "date": "", "id": ""})
-          w = csv.DictWriter(open("/tmp/edited.csv", "w", newline="", encoding="utf-8"),
-                             fieldnames=["name", "workshop", "date", "id"])
-          w.writeheader(); w.writerows(rows)
-          PY
-          python make_certificates.py --config configs/demo.json /tmp/edited.csv --prune
-          grep -q "Ada King Lovelace" output/demo/links.csv
-          test "$(ls output/demo/site/certs/*.json | wc -l)" -eq 5
+          cd "$RUNNER_TEMP"
+          certqr init demo
+          cd demo
+          certqr preview
+          certqr make --pdf
+          certqr list
+          test -f output/site/find.html
+          test -f output/pdf/all-certificates.pdf
+          test "$(ls output/images | wc -l)" -eq 3

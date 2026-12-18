@@ -1,5 +1,5 @@
 {
-  description = "Certificate images with unique IDs and QR codes, plus a verification page";
+  description = "certqr: certificate images with unique IDs and QR codes, plus a static verification website";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -7,28 +7,41 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
-      pythonFor = pkgs: pkgs.python3.withPackages (ps: [ ps.pillow ps.qrcode ]);
     in
     {
-      # nix run . -- --config configs/demo.json examples/people.csv
-      packages = forAllSystems (system: pkgs: {
-        default = pkgs.writeShellApplication {
-          name = "make-certificates";
-          runtimeInputs = [ (pythonFor pkgs) ];
-          text = ''exec python ${self}/make_certificates.py "$@"'';
+      # nix run github:abdihere/certificate-qr-generator -- init myevent
+      packages = forAllSystems (system: pkgs: rec {
+        certqr = pkgs.python3Packages.buildPythonApplication {
+          pname = "certqr";
+          version = "1.0.0";
+          pyproject = true;
+          src = self;
+          build-system = [ pkgs.python3Packages.setuptools ];
+          dependencies = with pkgs.python3Packages; [ pillow qrcode openpyxl ];
+          nativeCheckInputs = [ pkgs.python3Packages.pytestCheckHook ];
+          pythonImportsCheck = [ "certqr" ];
+          meta = {
+            description = "Certificate images with unique IDs and QR codes, plus a static verification website";
+            homepage = "https://github.com/abdihere/certificate-qr-generator";
+            license = pkgs.lib.licenses.mit;
+            mainProgram = "certqr";
+          };
         };
+        default = certqr;
       });
 
       apps = forAllSystems (system: pkgs: {
         default = {
           type = "app";
-          program = "${self.packages.${system}.default}/bin/make-certificates";
+          program = "${self.packages.${system}.default}/bin/certqr";
         };
       });
 
-      # nix develop
+      # nix develop  ->  python -m certqr ..., pytest
       devShells = forAllSystems (system: pkgs: {
-        default = pkgs.mkShell { packages = [ (pythonFor pkgs) ]; };
+        default = pkgs.mkShell {
+          packages = [ (pkgs.python3.withPackages (ps: [ ps.pillow ps.qrcode ps.openpyxl ps.pytest ])) ];
+        };
       });
     };
 }
