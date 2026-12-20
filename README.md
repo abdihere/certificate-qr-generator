@@ -1,13 +1,30 @@
 # certificate-qr-generator (`certqr`)
 
+[![tests](https://github.com/abdihere/certificate-qr-generator/actions/workflows/ci.yml/badge.svg)](https://github.com/abdihere/certificate-qr-generator/actions/workflows/ci.yml)
+[![web tool](https://img.shields.io/badge/web_tool-open-ff7a1a)](https://abdihere.github.io/certificate-qr-generator/)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Make **certificates in bulk** from a blank template and a list of names. Every certificate gets a **unique ID** and a **QR code**. Scanning the QR opens a **verification page** on your own website that shows the certificate and confirms it is genuine. A second page, **`find.html`**, lets people look up their own name, so you hand out one link instead of 60 files.
 
 No server and no database: what you upload is a folder of static files.
 
-![Example certificate](docs/example-certificate.png)
+<p align="center">
+  <img src="docs/example-certificate.png" alt="A generated certificate with its QR code and ID" width="64%">
+  <img src="docs/verify-page.png" alt="The verification page that the QR code opens" width="27%">
+</p>
+
+Use it two ways, with the same results:
+
+- **Point and click** in the browser: **[open the web tool](https://abdihere.github.io/certificate-qr-generator/)**, or run `certqr gui` for the same tool in its own window. Drag the name, QR code and ID into place, load your list, download a ZIP.
+- **Command line**: `certqr make`, for scripts and big lists.
+
+![The web tool](docs/web-tool.png)
 
 ```bash
 pip install git+https://github.com/abdihere/certificate-qr-generator
+certqr gui            # point and click
+# or
 certqr init myevent && cd myevent
 certqr preview        # check the layout
 certqr make --pdf     # images, PDFs and the website
@@ -17,7 +34,8 @@ certqr serve          # try the website on your computer
 ## Contents
 
 - [Install](#install)
-- [Quick start](#quick-start)
+- [Point-and-click tool](#point-and-click-tool)
+- [Quick start (command line)](#quick-start-command-line)
 - [Using your own template](#using-your-own-template)
 - [The list of people](#the-list-of-people)
 - [Editing the list later](#editing-the-list-later)
@@ -53,7 +71,19 @@ From a checkout: `pip install -e .`, or `nix develop` / `nix-shell` and then `py
 
 Check it works: `certqr --version`.
 
-## Quick start
+## Point-and-click tool
+
+Open **https://abdihere.github.io/certificate-qr-generator/**, or run `certqr gui` (it opens the same tool in its own window and works offline). Nothing is uploaded: the names, template and certificates stay in your browser, which also remembers your work for next time.
+
+1. **Event and template.** Set the website address you'll upload to, the workshop, issuer and date. **Change template…** loads your blank certificate.
+2. **People.** **Load list** reads a CSV or Excel file (a `name` column, or `first name` + `last name`). Or type names, one per line. Click a name to preview it; edit it in place and it keeps its ID.
+3. **Place things.** Drag the name, the QR code and the ID on the preview. Drag a side of the red name box to change its width and the corner of the QR code to resize it. Arrow keys nudge. **Longest name** shows the hardest one to fit. Fonts, sizes and colours are in the panel; upload your own `.ttf`/`.otf`. Names in other scripts (Persian, Arabic…) fall back to your computer's fonts, or to a font you choose.
+4. **Extra text** adds more lines per person, e.g. `Grade: {score}` from a `score` column.
+5. **Make certificates** downloads a ZIP: the website to upload (`output/site/`), one PNG per person, optional PDFs, `links.csv`, and your project (`people.csv` with the IDs, `certqr.json`, template, fonts).
+
+**Keep the ZIP.** Next time, **Open…** it: everyone keeps their ID and QR code, and you can add or fix names. The ZIP is also a folder the command line understands: unzip it and run `certqr make`. You can drop files anywhere on the page too: a list, a template, a font, a `certqr.json` or a saved ZIP. Undo and Redo cover layout and list changes.
+
+## Quick start (command line)
 
 ```bash
 certqr init myevent
@@ -209,6 +239,7 @@ Keys starting with `//` or `_` are comments. Misspelled keys get a warning.
 
 | Command | Does |
 |---------|------|
+| `certqr gui` | The point-and-click tool in its own window, served from this computer only. `--port`, `--no-browser` |
 | `certqr init [folder]` | New event folder with a config, list, example template and fonts. Never overwrites your files (`--force` replaces only `certqr.json`) |
 | `certqr preview [list]` | One certificate with a pixel grid and layout guides → `output/preview.png`. `--name`, `--clean`, `--open`, `-o FILE` |
 | `certqr make [list]` | All certificates, `links.csv` and the website. `--pdf`, `--dry-run`, `--prune` |
@@ -289,18 +320,22 @@ python make_certificates.py --config private/myevent.json private/people.csv
 
 ```
 certqr/                  the package (`certqr` command)
-  cli.py                 commands
+  cli.py                 commands (`certqr gui` serves assets/web/)
   build.py               IDs, plan, writing output
   people.py              reading CSV / xlsx lists, saving IDs back
   render.py              drawing certificates and the preview
   pdf.py                 small streaming PDF writer
   site.py                verification + find pages
   assets/                web pages, demo template, demo config, fonts (SIL OFL)
+  assets/web/index.html  the point-and-click tool, built (don't edit)
+web/app.html             source of the point-and-click tool
+web/vendor/qrcode.js     QR library (qrcode-generator, MIT)
+tools/build_web.py       builds web/app.html into one file: `python tools/build_web.py`
 make_certificates.py     old entry point, same as `certqr make`
 tests/                   pytest suite
 tools/                   script that draws the demo template
 flake.nix, shell.nix     Nix / NixOS
-.github/workflows/       CI: tests on Linux, macOS, Windows
+.github/workflows/       tests on Linux, macOS, Windows; GitHub Pages for the web tool
 ```
 
 ## License

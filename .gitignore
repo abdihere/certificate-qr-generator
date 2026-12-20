@@ -8,5 +8,4 @@ dist/
 result
 output/
 # real templates, participant lists and licensed fonts stay local
-private/*
-!private/.gitkeep
+private/

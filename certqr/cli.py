@@ -6,6 +6,7 @@
     certqr serve               try the website on this computer
     certqr list [text]         look up issued certificates
     certqr import-ids FILE     reuse IDs from an old links.csv
+    certqr gui                 the same tool in a window (point and click)
 """
 import argparse
 import datetime
@@ -16,7 +17,9 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
+import webbrowser
 
 from . import __version__, build, site
 from .config import (ASSETS, CONFIG_NAME, CertqrError, find_config, load_config, rel, resolve_arg,
@@ -201,6 +204,57 @@ def cmd_serve(args):
         httpd.server_close()
 
 
+# ---- gui --------------------------------------------------------------------
+APP_BROWSERS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave",
+                "brave-browser", "microsoft-edge", "microsoft-edge-stable", "vivaldi")
+MAC_BROWSERS = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")
+
+
+def _open_app_window(url):
+    """A Chromium-family browser in --app mode gives a plain window without tabs or
+    address bar; otherwise fall back to the default browser."""
+    candidates = [shutil.which(b) for b in APP_BROWSERS] + [p for p in MAC_BROWSERS if os.path.exists(p)]
+    for exe in filter(None, candidates):
+        try:
+            subprocess.Popen([exe, f"--app={url}", "--new-window"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return
+        except OSError:
+            continue
+    webbrowser.open(url)
+
+
+def cmd_gui(args):
+    web = os.path.join(ASSETS, "web")
+    if not os.path.isfile(os.path.join(web, "index.html")):
+        raise CertqrError("The web tool is missing from this install. Reinstall certqr.")
+    handler = functools.partial(_QuietHandler, directory=web)
+    httpd = None
+    ports = [args.port] if args.port == 0 else range(args.port, args.port + 20)
+    for port in ports:
+        try:
+            httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+            break
+        except OSError:
+            continue
+    if httpd is None:
+        raise CertqrError(f"No free port between {args.port} and {args.port + 19}.")
+    url = f"http://localhost:{httpd.server_address[1]}/"
+    print(f"Certificate tool: {url}", flush=True)
+    print("Your work stays in this browser on this computer. Press Ctrl+C here to stop.", flush=True)
+    if not args.no_browser:
+        _open_app_window(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        httpd.server_close()
+
+
 # ---- list -------------------------------------------------------------------
 def cmd_list(args):
     cfg = _config(args)
@@ -238,7 +292,7 @@ def parser():
     ap = argparse.ArgumentParser(
         prog="certqr",
         description="Certificates with a unique ID and QR code, plus a static verification website.",
-        epilog="Start here:  certqr init myevent   then   cd myevent && certqr make")
+        epilog="Start here:  certqr gui   (point and click)   or   certqr init myevent && cd myevent && certqr make")
     ap.add_argument("--version", action="version", version=f"certqr {__version__}")
     sub = ap.add_subparsers(dest="command", metavar="command")
 
@@ -274,6 +328,12 @@ def parser():
     p.add_argument("query", nargs="*", help="part of a name or ID")
     p.add_argument("--links", action="store_true", help="also print each verification link")
     p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("gui", help="open the point-and-click tool in a window (runs on this computer only)")
+    p.add_argument("--port", type=int, default=8740,
+                   help="local port (default 8740; keep it the same so your work is remembered)")
+    p.add_argument("--no-browser", action="store_true", help="only start it; open the printed address yourself")
+    p.set_defaults(func=cmd_gui)
 
     p = sub.add_parser("import-ids", parents=[common],
                        help="reuse IDs from an old links.csv / people.csv (if site/certs was lost)")

@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Certificate QR generator</title>
+<meta name="claude:search" content="A browser tool that makes certificates in bulk from a blank template and a list of names. Each certificate gets a unique ID and a QR code that opens a verification page. You drag the name, QR code and ID into place on a live preview, load names from CSV or Excel, and download a ZIP with images, PDFs and a ready-to-upload verification website. Works like a mail merge for certificates.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e7eef6);--mute:light-dark(#4d5d74,#a3b3c6);--line:light-dark(#d5dfe9,#24384f);--field:light-dark(#ffffff,#0e1d31);--sky:light-dark(#4fb3e8,#133b5c);--acc:#ff7a1a;--red:light-dark(#c62828,#ff8a80);--ok:light-dark(#0b6b37,#6fd69a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,summary{font-family:Outfit,Inter,system-ui,sans-serif;font-weight:600;line-height:1.05}
+button,input,select,textarea{font:inherit;color:inherit}
+code,.mono{font-family:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;font-size:.86em;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--field);cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--ink)}.btn:disabled{opacity:.45;cursor:default}
+.btn.main{background:var(--acc);border-color:var(--acc);color:#10223a;font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (min-width:980px){html,body{height:100%}body{display:flex;flex-direction:column}}
+</style>
+</head>
+<body>
+
+<style>
+claude-header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px max(16px,2vw);border-bottom:1px solid var(--line);background:var(--bg)}
+claude-header h1{font-size:clamp(22px,2.4vw,30px);margin:0 auto 0 0;padding-right:8px}
+</style>
+<claude-header id="top">
+  <h1>Certificate QR generator</h1>
+  <button class="btn" id="openBtn" title="Open a saved ZIP, a list of names, a template, a font or certqr.json">Open…</button>
+  <button class="btn" id="undoBtn" disabled>Undo</button>
+  <button class="btn" id="redoBtn" disabled>Redo</button>
+  <button class="btn" id="newBtn">New</button>
+</claude-header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr)}
+@media (min-width:980px){main{flex:1;min-height:0;grid-template-columns:minmax(0,1fr) minmax(340px,420px)}#stage,#panel{overflow:auto}}
+#stage{background:var(--sky);padding:14px max(16px,2vw) 18px;display:flex;flex-direction:column;gap:10px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar select{min-height:44px;max-width:min(320px,100%);flex:1 1 180px;border-radius:10px;border:1px solid var(--line);background:var(--field);padding:0 10px}
+.bar label{display:flex;flex-direction:row;align-items:center;gap:6px;min-height:44px;padding:0 6px;font-weight:500;font-size:15px;color:inherit}
+.bar input[type=checkbox]{width:20px;height:20px}
+#frame{flex:1;display:grid;place-items:center;min-height:0}
+#cv{display:block;max-width:100%;max-height:calc(100dvh - 220px);width:auto;height:auto;background:#fff;border-radius:3px;box-shadow:0 14px 40px rgb(6 28 48/.35);touch-action:none}
+@media (max-width:979px){#cv{max-height:none;width:100%}}
+#hint,#sel{margin:0;font-size:14px}
+#sel{font-weight:600;min-height:21px}
+</style>
+<main>
+<section id="stage" aria-label="Preview">
+  <div class="bar">
+    <button class="btn" id="prev" aria-label="Previous person">‹</button>
+    <select id="who" aria-label="Person shown in the preview"></select>
+    <button class="btn" id="next" aria-label="Next person">›</button>
+    <button class="btn" id="longest" title="Show the longest name, the hardest one to fit">Longest name</button>
+    <label><input type="checkbox" id="guides" checked> Guides</label>
+    <button class="btn" id="savePng">Save this one (PNG)</button>
+  </div>
+  <div id="frame"><canvas id="cv" tabindex="0" aria-label="Certificate preview. Drag the name, QR code or ID to move them; arrow keys nudge the selected one."></canvas></div>
+  <p id="sel"></p>
+  <p id="hint">Drag the name, QR code and ID to place them. Drag a side of the name box to change its width and the corner of the QR code to resize it. Arrow keys nudge (Shift for 10 px). The name snaps to the centre; hold Alt to stop it.</p>
+</section>
+
+<style>
+#panel{padding:0 max(16px,1.6vw) 28px;background:var(--bg)}
+#panel>details{border-bottom:1px solid var(--line);padding-bottom:16px}
+#panel summary{font-size:21px;padding:16px 0 12px;cursor:pointer}
+#panel summary .count{font:500 15px Inter,system-ui,sans-serif;color:var(--mute);margin-left:6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.wide{grid-column:1/-1}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:500;color:var(--mute)}
+label small{font-weight:400;font-size:13px}
+input,select,textarea{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font-size:16px;width:100%}
+textarea{resize:vertical}
+input[type=color]{padding:4px 6px;cursor:pointer}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--acc)}
+label.check{flex-direction:row;align-items:center;gap:10px;color:var(--ink);font-size:15px;min-height:44px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
+.note{font-size:14px;color:var(--mute);margin:8px 0}
+.warn{color:var(--red)}
+.tpl{display:flex;gap:12px;align-items:center}
+.tpl img{width:120px;height:auto;border:1px solid var(--line);border-radius:4px;background:#fff}
+.tpl div{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.scroll{overflow:auto}
+#peopleWrap{max-height:380px;margin-top:10px;border-top:1px solid var(--line)}
+table{width:100%;border-collapse:collapse}
+td{border-bottom:1px solid var(--line);padding:3px 0;vertical-align:middle}
+td input{border-color:transparent;background:transparent;min-height:40px}
+td input:hover,td input:focus{border-color:var(--line);background:var(--field)}
+td.mono{white-space:nowrap;padding:0 6px;font-size:13px}
+td.mono small{display:block;font-family:Inter,system-ui,sans-serif;color:var(--mute);font-size:12px}
+tr.on td{background:color-mix(in srgb,var(--sky) 22%,transparent)}
+tr.dup td input{color:var(--red)}
+.x{min-width:44px;min-height:44px;border:0;background:none;cursor:pointer;font-size:22px;line-height:1;color:var(--mute);border-radius:8px}
+.x:hover{color:var(--red)}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:10px 12px 12px}
+legend{font-weight:600;padding:0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.chips button{min-height:34px;padding:0 10px;border-radius:17px;border:1px solid var(--line);background:var(--field);cursor:pointer;font-size:14px}
+.big{width:100%;min-height:54px;font-size:17px;margin-top:10px}
+#prog{margin-top:12px}
+.track{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.track i{display:block;height:100%;width:0;background:var(--acc)}
+#progText{font-size:14px;color:var(--mute)}
+#done{margin-top:12px;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--sky) 18%,transparent);font-size:15px}
+#done b{color:var(--ok)}
+#issues{margin:10px 0 0;padding-left:20px;font-size:14px}
+.inzip summary{font:600 15px Inter,system-ui,sans-serif!important;padding:12px 0 6px!important}
+.inzip ul{margin:0;padding-left:20px;font-size:14px;color:var(--mute)}
+#about{margin-top:18px}#about a{color:inherit}
+</style>
+<aside id="panel" aria-label="Settings">
+
+<details open id="secEvent"><summary>Event and template</summary>
+  <div class="grid">
+    <label class="wide">Website address <small>where you'll upload the website; the QR codes point here</small><input id="base_url" type="url" inputmode="url" spellcheck="false" placeholder="https://example.org/certificates/myevent/"></label>
+    <label class="wide">Workshop or course<input id="workshop"></label>
+    <label>Issued by<input id="issuer"></label>
+    <label>Date<input id="date" placeholder="2026-03-01"></label>
+    <label>ID prefix <small>start of every ID</small><input id="id_prefix" maxlength="26" spellcheck="false" autocapitalize="characters"></label>
+    <div class="wide tpl"><img id="tplThumb" alt="Template"><div><b id="tplName"></b><span id="tplSize"></span><button class="btn" id="tplBtn">Change template…</button></div></div>
+  </div>
+  <p class="note">Use a blank certificate (PNG or JPG, about 2000 px wide) with space for the name, the QR code and the ID.</p>
+</details>
+
+<details open id="secPeople"><summary>People <span class="count" id="pCount"></span></summary>
+  <div class="row"><button class="btn" id="listBtn">Load list (CSV, Excel)…</button><button class="btn" id="clearBtn">Clear list</button></div>
+  <p class="note" id="sampleNote">These are example names. Load your list or type names below.</p>
+  <label>Add names, one per line<textarea id="addNames" rows="3" placeholder="Ada Lovelace&#10;Grace Hopper"></textarea></label>
+  <div class="row"><button class="btn" id="addBtn">Add names</button></div>
+  <input id="pSearch" type="search" placeholder="Search names or IDs" aria-label="Search names or IDs" hidden>
+  <div class="scroll" id="peopleWrap"><table id="people"><tbody></tbody></table></div>
+  <p class="note">The list needs a <code>name</code> column; <code>first name</code> + <code>last name</code> also work, and other columns can be printed with Extra text. Each person's ID keeps their QR code the same: the ZIP has <code>people.csv</code> with the IDs, so open that (or the whole ZIP) next time.</p>
+</details>
+
+<details open id="secName"><summary>Name</summary>
+  <div class="grid">
+    <label class="wide">Font<select id="name_font"></select></label>
+    <label class="wide">Font for other scripts <small>for letters the font above doesn't have, e.g. Persian or Arabic names</small><select id="name_font_fallback"></select></label>
+    <label>Colour<input type="color" id="name_color"></label>
+    <label>Box width<input type="number" id="name_max_width" min="20" step="10"></label>
+    <label>Largest size<input type="number" id="name_max_size" min="4"></label>
+    <label>Smallest size<input type="number" id="name_min_size" min="4"></label>
+    <label>Centre x<input type="number" id="name_x"></label>
+    <label>Centre y<input type="number" id="name_y"></label>
+  </div>
+  <p class="note">Long names shrink until they fit the box width.</p>
+</details>
+
+<details open id="secQr"><summary>QR code and ID</summary>
+  <div class="grid">
+    <label class="wide">QR size <small>in pixels of the template</small><input type="number" id="qr_size" min="21" step="2"></label>
+    <label>QR left<input type="number" id="qr_x"></label>
+    <label>QR top<input type="number" id="qr_y"></label>
+    <label class="wide">ID font<select id="id_font"></select></label>
+    <label>ID size<input type="number" id="id_size" min="4"></label>
+    <label>ID colour<input type="color" id="id_color"></label>
+    <label>ID x <small>left end</small><input type="number" id="id_x"></label>
+    <label>ID y <small>baseline</small><input type="number" id="id_y"></label>
+  </div>
+  <p class="note">Keep the QR code above about 130 px on a 2000 px wide template so phones scan it easily.</p>
+</details>
+
+<details id="secExtra"><summary>Extra text <span class="count" id="xCount"></span></summary>
+  <p class="note">More text per person, such as a grade or a session date. Click a field to insert it:</p>
+  <div class="chips" id="chips"></div>
+  <div id="extras"></div>
+  <button class="btn" id="addExtra">Add a line of text</button>
+</details>
+
+<details open id="secMake"><summary>Make certificates</summary>
+  <label class="check"><input type="checkbox" id="pdf"> Also make PDFs: one per person and one file to print them all</label>
+  <label id="paperRow">Paper size for PDFs<select id="pdf_paper"><option value="A4">A4</option><option value="A3">A3</option><option value="A5">A5</option><option value="Letter">Letter</option><option value="Legal">Legal</option></select></label>
+  <ul id="issues" class="warn" hidden></ul>
+  <button class="btn main big" id="makeBtn">Make certificates and download ZIP</button>
+  <div id="prog" hidden><div class="track"><i id="progBar"></i></div><span id="progText"></span></div>
+  <div id="done" hidden></div>
+  <details class="inzip"><summary>What's in the ZIP</summary><ul>
+    <li><code>output/site/</code>: the website. Upload everything in it to your website address.</li>
+    <li><code>output/images/</code>: one image per person, to email or print; <code>output/pdf/</code>: the PDFs.</li>
+    <li><code>output/links.csv</code>: each person's verification link, for a mail merge. Keep it private.</li>
+    <li><code>people.csv</code>, <code>certqr.json</code>, the template and fonts: your project. Open the ZIP here to continue, or run <code>certqr make</code> in the unzipped folder.</li>
+  </ul></details>
+</details>
+<p class="note" id="about">Everything happens in this browser: your names, template and certificates are not uploaded anywhere, and your work is kept here for next time. <a href="https://github.com/abdihere/certificate-qr-generator">certqr</a> <span id="ver"></span></p>
+</aside>
+</main>
+
+<style>
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;width:max-content;max-width:min(560px,calc(100vw - 32px));opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;font-size:15px}
+#toast.on{opacity:1}
+#drop{position:fixed;inset:0;background:rgb(79 179 232/.9);display:grid;place-items:center;text-align:center;padding:24px;font:600 clamp(22px,3vw,32px)/1.2 Outfit,system-ui,sans-serif;color:#10223a;z-index:30}
+dialog{border:0;border-radius:14px;padding:22px;max-width:min(480px,calc(100vw - 32px));background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgb(0 0 0/.35)}
+dialog::backdrop{background:rgb(6 20 36/.45)}
+dialog p{margin:0 0 16px}
+dialog .row{justify-content:flex-end;margin:0}
+</style>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="drop" hidden>Drop a template, a list of names, a font or a saved ZIP</div>
+<dialog id="dlg"><p id="dlgText"></p><div class="row"><button class="btn" id="dlgNo">Cancel</button><button class="btn main" id="dlgYes">Continue</button></div></dialog>
+<input type="file" id="file" hidden>
+
+<!--@QRCODE-->
+<script>/*@ASSETS*/</script>
+<script>
+{
+const A = window.CQ_ASSETS;
+qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder();
+const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const ID_RE = /^[A-Z0-9-]{6,40}$/;
+const QR_PAD = 4;
+const PAPER = {A4: 297, A3: 420, A5: 210, LETTER: 279.4, LEGAL: 355.6};
+const BUILTIN = {"GreatVibes-Regular.ttf": "Great Vibes", "JetBrainsMono-Medium.ttf": "JetBrains Mono"};
+const SAMPLE = ["Ada Lovelace", "Grace Hopper", "Katherine Johnson", "Alexandria Montgomery-Featherstonehaugh"];
+const MARKER = '/*__DATA__*/ {"title":"","issuer":"","people":[]}';
+const UPLOAD = "__upload";
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const latin1 = s => Uint8Array.from(s, c => c.charCodeAt(0) & 255);
+const extOf = n => (String(n).match(/\.([^./\\]+)$/) || [, ""])[1].toLowerCase();
+const baseName = n => String(n).split(/[\\/]/).pop();
+const normName = s => String(s ?? "").replace(/\s+/g, " ").trim();
+const num = (v, min, dflt) => { const n = Math.round(+v); return Number.isFinite(n) ? Math.max(min, n) : dflt; };
+const tick = () => new Promise(r => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
+const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
+const mb = n => n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
+
+/* ---------- state ---------- */
+let S = null;                                   // {cfg, people, columns, sample, pdf}
+const files = {template: null, fonts: new Map()};   // template {name, type, bytes}; fonts name -> bytes
+const families = new Map();                    // font file name -> CSS family
+let tpl = null;                                 // ImageBitmap of the template
+let cur = 0;                                    // person in the preview
+let boxes = [];                                 // hit areas from the last preview draw
+let sel = null;                                 // selected element {k, i}
+let drag = null, snapX = false;
+
+function defaults() {
+  const d = A.demo;
+  return {
+    cfg: {
+      base_url: "https://example.org/certificates/myevent/", issuer: "Your organisation",
+      workshop: "Introduction to Example Science", date: today(), id_prefix: "CERT",
+      template: "template.png", name_font: "GreatVibes-Regular.ttf", name_font_fallback: "",
+      id_font: "JetBrainsMono-Medium.ttf",
+      name_center: [...d.name_center], name_max_size: d.name_max_size, name_min_size: 20,
+      name_max_width: d.name_max_width, name_color: d.name_color,
+      qr_box: [...d.qr_box], qr_size: d.qr_size, id_pos: [...d.id_pos], id_size: d.id_size,
+      id_color: d.id_color, extra_text: [], pdf_paper: "A4"
+    },
+    people: [], columns: [], sample: true, pdf: false
+  };
+}
+
+function newId(prefix, used) {
+  const pick = () => { const b = new Uint8Array(1); do crypto.getRandomValues(b); while (b[0] >= 248); return ALPHABET[b[0] % 31]; };
+  for (;;) {
+    let s = prefix + "-";
+    for (let i = 0; i < 9; i++) s += i === 4 ? "-" : pick();
+    if (!used.has(s)) return s;
+  }
+}
+
+/* ---------- people ---------- */
+const keyOf = p => [p.name, p.workshop || S.cfg.workshop, p.date || S.cfg.date].join("\u0001");
+
+function addPeople(rows, {replace = false, prior = []} = {}) {
+  const old = new Map();
+  for (const p of [...prior, ...S.people]) {
+    const k = keyOf(p);
+    if (!old.has(k)) old.set(k, []);
+    old.get(k).push(p);
+  }
+  const list = replace ? [] : S.people.slice();
+  const used = new Set([...S.people, ...prior].map(p => p.id));
+  const seen = new Set(list.map(p => p.id)), keys = new Set(list.map(keyOf));
+  const r = {kept: 0, fresh: 0, given: 0, dup: 0};
+  for (const row of rows) {
+    const name = normName(row.name);
+    if (!name) continue;
+    const p = {name, workshop: (row.workshop || "").trim(), date: (row.date || "").trim(), id: "", extra: row.extra || {}, issued: false};
+    const k = keyOf(p);
+    let id = String(row.id || "").trim().toUpperCase();
+    if (!replace && keys.has(k)) { r.dup++; continue; }
+    if (id) {
+      if (!ID_RE.test(id)) throw new Error(`"${id}" (for ${name}) is not a valid ID. IDs use 6 to 40 characters: A to Z, 0 to 9 and -.`);
+      p.issued = true; r.given++;
+    } else if (replace && old.get(k)?.length) {
+      const o = old.get(k).shift(); id = o.id; p.issued = !!o.issued; r.kept++;
+    } else {
+      id = newId(S.cfg.id_prefix, used); r.fresh++;
+    }
+    if (seen.has(id)) { r.dup++; continue; }
+    p.id = id; used.add(id); seen.add(id); keys.add(k); list.push(p);
+  }
+  S.people = list;
+  S.sample = false;
+  r.total = list.length;
+  return r;
+}
+
+/* ---------- reading files ---------- */
+function decodeText(bytes) {
+  try { return new TextDecoder("utf-8", {fatal: true}).decode(bytes).replace(/^\ufeff/, ""); }
+  catch { return new TextDecoder("windows-1252").decode(bytes); }
+}
+
+function parseCSV(text) {
+  const first = text.split(/\r?\n/).find(l => l.trim()) || "";
+  const count = ch => first.split(ch).length - 1;
+  const d = [",", ";", "\t", "|"].reduce((a, b) => count(b) > count(a) ? b : a, ",");
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"' && f === "") q = true;
+    else if (c === d) { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(f); rows.push(row); row = []; f = "";
+    } else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+
+const NAME_COLS = ["name", "full name", "full_name", "fullname"];
+const FIRST_COLS = ["first name", "first_name", "firstname", "given name", "given_name"];
+const LAST_COLS = ["last name", "last_name", "lastname", "surname", "family name", "family_name"];
+
+function tableToRows(table, fileName) {
+  const t = table.filter(r => r && r.some(c => String(c ?? "").trim()));
+  if (!t.length) throw new Error(`${fileName} is empty.`);
+  const head = t[0].map(h => String(h ?? "").trim());
+  const keys = head.map(h => h.replace(/\s+/g, " ").toLowerCase());
+  const find = names => keys.findIndex(k => names.includes(k));
+  const ni = find(NAME_COLS), fi = find(FIRST_COLS), li = find(LAST_COLS);
+  const wi = find(["workshop"]), di = find(["date"]), ii = find(["id"]);
+  if (ni < 0 && !(fi >= 0 && li >= 0)) {
+    throw new Error(`${fileName} needs a column called "name" (found: ${head.filter(Boolean).join(", ") || "nothing"}). Rename the column with the names to "name".`);
+  }
+  const special = new Set([ni, fi, li, wi, di, ii].filter(i => i >= 0));
+  const columns = keys.map((k, i) => ({key: k, label: head[i]})).filter((c, i) => c.key && !special.has(i));
+  const cell = (r, i) => i >= 0 ? String(r[i] ?? "").trim() : "";
+  const rows = t.slice(1).map(r => {
+    const extra = {};
+    keys.forEach((k, i) => { if (k && !special.has(i)) extra[k] = cell(r, i); });
+    return {name: ni >= 0 ? cell(r, ni) : `${cell(r, fi)} ${cell(r, li)}`, workshop: cell(r, wi), date: cell(r, di), id: cell(r, ii), extra};
+  });
+  return {rows, columns, hasIds: ii >= 0};
+}
+
+async function unzip(buf) {
+  const u = new Uint8Array(buf), dv = new DataView(buf);
+  let e = -1;
+  for (let i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error("This file is not a ZIP.");
+  const n = dv.getUint16(e + 10, true), ents = new Map(), td = new TextDecoder();
+  let o = dv.getUint32(e + 16, true);
+  for (let k = 0; k < n && dv.getUint32(o, true) === 0x02014b50; k++) {
+    const nl = dv.getUint16(o + 28, true);
+    ents.set(td.decode(u.subarray(o + 46, o + 46 + nl)), {m: dv.getUint16(o + 10, true), c: dv.getUint32(o + 20, true), l: dv.getUint32(o + 42, true)});
+    o += 46 + nl + dv.getUint16(o + 30, true) + dv.getUint16(o + 32, true);
+  }
+  return {
+    names: [...ents.keys()],
+    async get(name) {
+      const t = ents.get(name);
+      if (!t) return null;
+      const s = t.l + 30 + dv.getUint16(t.l + 26, true) + dv.getUint16(t.l + 28, true);
+      const data = u.subarray(s, s + t.c);
+      if (t.m === 0) return data.slice();
+      if (t.m !== 8) throw new Error("This ZIP uses a compression the tool can't read.");
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+  };
+}
+
+async function readXlsx(buf) {
+  const z = await unzip(buf), td = new TextDecoder();
+  const xml = async n => { const b = await z.get(n); return b && new DOMParser().parseFromString(td.decode(b), "application/xml"); };
+  const tags = (d, t) => [...d.getElementsByTagNameNS("*", t)];
+  const wb = await xml("xl/workbook.xml");
+  if (!wb) throw new Error("This Excel file has no worksheet.");
+  const sh = tags(wb, "sheet")[0];
+  const rid = sh && [...sh.attributes].find(a => a.localName === "id")?.value;
+  const rels = await xml("xl/_rels/workbook.xml.rels");
+  let target = (rels && tags(rels, "Relationship").find(r => r.getAttribute("Id") === rid)?.getAttribute("Target")) || "worksheets/sheet1.xml";
+  target = target.startsWith("/") ? target.slice(1) : "xl/" + target.replace(/^\.\//, "");
+  const ssDoc = await xml("xl/sharedStrings.xml");
+  const ss = ssDoc ? tags(ssDoc, "si").map(si => tags(si, "t").filter(t => t.parentNode.localName !== "rPh").map(t => t.textContent).join("")) : [];
+  const dateXf = new Set();
+  const st = await xml("xl/styles.xml");
+  if (st) {
+    const custom = new Map(tags(st, "numFmt").map(f => [+f.getAttribute("numFmtId"), f.getAttribute("formatCode") || ""]));
+    const isDate = id => (id >= 14 && id <= 22) || (id >= 45 && id <= 47) || /[dmy]/i.test((custom.get(id) || "").replace(/\[[^\]]*\]|"[^"]*"/g, ""));
+    const xfs = tags(st, "cellXfs")[0];
+    if (xfs) [...xfs.children].forEach((x, i) => { if (isDate(+x.getAttribute("numFmtId"))) dateXf.add(i); });
+  }
+  const sheet = await xml(target);
+  if (!sheet) throw new Error("This Excel file has no worksheet.");
+  const col = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, "")) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const rows = [];
+  for (const r of tags(sheet, "row")) {
+    const row = [];
+    tags(r, "c").forEach((c, j) => {
+      const t = c.getAttribute("t"), ref = c.getAttribute("r");
+      let v = tags(c, "v")[0]?.textContent ?? "";
+      if (t === "s") v = ss[+v] ?? "";
+      else if (t === "inlineStr") v = tags(c, "t").map(x => x.textContent).join("");
+      else if (t === "b") v = v === "1" ? "TRUE" : "FALSE";
+      else if (t !== "str" && t !== "e" && v !== "") {
+        const x = +v;
+        if (dateXf.has(+(c.getAttribute("s") || 0)) && x > 0) {
+          const d = new Date(Date.UTC(1899, 11, 30) + Math.round(x * 86400000));
+          v = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+        } else v = String(x);
+      }
+      row[ref ? col(ref) : j] = v;
+    });
+    rows[(+r.getAttribute("r") || rows.length + 1) - 1] = Array.from(row, x => x ?? "");
+  }
+  return Array.from(rows, r => r || []);
+}
+
+async function readList(name, bytes) {
+  const ext = extOf(name);
+  const table = ext === "xlsx" || ext === "xlsm" ? await readXlsx(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)) : parseCSV(decodeText(bytes));
+  return tableToRows(table, name);
+}
+
+/* ---------- fonts and template ---------- */
+async function addFont(name, bytes, quiet) {
+  const family = "CQ " + name.replace(/[^\w-]/g, "_");
+  const ff = new FontFace(family, bytes);
+  await ff.load();
+  document.fonts.add(ff);
+  files.fonts.set(name, bytes);
+  families.set(name, family);
+  if (!quiet) saveFiles();
+  return name;
+}
+
+const fontCss = (size, file, fallback) =>
+  `${size}px "${families.get(file) || families.get("JetBrainsMono-Medium.ttf")}"` +
+  (fallback && families.has(fallback) ? `, "${families.get(fallback)}"` : "") + ", serif";
+
+async function setTemplate(name, type, bytes, {scale = false, quiet = false} = {}) {
+  const ext = extOf(name) || (type || "").split("/")[1] || "png";
+  const mime = type || ({jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif"}[ext] || "image/png");
+  const bmp = await createImageBitmap(new Blob([bytes], {type: mime}));
+  const oldW = tpl && tpl.width;
+  tpl = bmp;
+  files.template = {name, type: mime, bytes};
+  if (S) S.cfg.template = "template." + (ext === "jpeg" ? "jpg" : ext);
+  if (scale && oldW && oldW !== bmp.width) { scaleLayout(bmp.width / oldW); toast("The layout was scaled to the new template's size."); }
+  const thumb = $("tplThumb");
+  if (thumb.src.startsWith("blob:")) URL.revokeObjectURL(thumb.src);
+  thumb.src = URL.createObjectURL(new Blob([bytes], {type: mime}));
+  $("tplName").textContent = name;
+  $("tplSize").textContent = `${bmp.width} × ${bmp.height} px`;
+  if (!quiet) saveFiles();
+}
+
+function scaleLayout(f) {
+  const c = S.cfg, r = v => Math.round(v * f);
+  c.name_center = c.name_center.map(r); c.qr_box = c.qr_box.map(r); c.id_pos = c.id_pos.map(r);
+  for (const k of ["name_max_size", "name_min_size", "name_max_width", "qr_size", "id_size"]) c[k] = Math.max(4, r(c[k]));
+  for (const e of c.extra_text) {
+    e.pos = e.pos.map(r); e.size = Math.max(4, r(e.size || 32));
+    if (e.max_width) e.max_width = r(e.max_width);
+  }
+}
+
+/* ---------- drawing ---------- */
+const qrCache = new Map();
+function qrMatrix(url) {
+  let m = qrCache.get(url);
+  if (!m) {
+    const q = qrcode(0, "M");
+    q.addData(url);
+    q.make();
+    const n = q.getModuleCount(), dark = [];
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) dark.push(r, c);
+    m = {n, dark};
+    if (qrCache.size > 400) qrCache.clear();
+    qrCache.set(url, m);
+  }
+  return m;
+}
+
+const fill = (t, f) => String(t).replace(/\{\{|\}\}|\{([^{}]*)\}/g, (m, k) => m === "{{" ? "{" : m === "}}" ? "}" : (f[k.trim().toLowerCase()] ?? ""));
+const fieldsOf = p => ({...p.extra, name: p.name, id: p.id, workshop: p.workshop || S.cfg.workshop, date: p.date || S.cfg.date, issuer: S.cfg.issuer});
+
+function vShift(v, m) {
+  const asc = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent, desc = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent;
+  return {a: asc, t: m.actualBoundingBoxAscent, s: 0, b: -m.actualBoundingBoxDescent, d: -desc}[v] ?? (asc - desc) / 2;
+}
+
+function fit(ctx, text, file, fallback, max, maxW, min) {
+  let s = max;
+  for (;;) {
+    ctx.font = fontCss(s, file, fallback);
+    if (!maxW || ctx.measureText(text).width <= maxW || s <= min) return s;
+    s -= 2;
+  }
+}
+
+function render(ctx, p) {
+  const c = S.cfg, W = tpl.width, H = tpl.height, out = [];
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(tpl, 0, 0);
+  ctx.textBaseline = "alphabetic";
+
+  fit(ctx, p.name, c.name_font, c.name_font_fallback, c.name_max_size, c.name_max_width, c.name_min_size);
+  ctx.textAlign = "center";
+  ctx.fillStyle = c.name_color;
+  let m = ctx.measureText(p.name);
+  ctx.fillText(p.name, c.name_center[0], c.name_center[1] + vShift("m", m));
+  const hh = Math.round(c.name_max_size * 0.75);
+  out.push({k: "name", x: c.name_center[0] - c.name_max_width / 2, y: c.name_center[1] - hh, w: c.name_max_width, h: hh * 2});
+
+  const q = qrMatrix(c.base_url + "?id=" + p.id), cell = Math.max(1, Math.floor(c.qr_size / q.n)), qs = cell * q.n;
+  const [qx, qy] = c.qr_box;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(qx - QR_PAD, qy - QR_PAD, qs + 2 * QR_PAD, qs + 2 * QR_PAD);
+  ctx.fillStyle = "#000";
+  for (let i = 0; i < q.dark.length; i += 2) ctx.fillRect(qx + q.dark[i + 1] * cell, qy + q.dark[i] * cell, cell, cell);
+  out.push({k: "qr", x: qx - QR_PAD, y: qy - QR_PAD, w: qs + 2 * QR_PAD, h: qs + 2 * QR_PAD});
+
+  ctx.font = fontCss(c.id_size, c.id_font, null);
+  ctx.textAlign = "left";
+  ctx.fillStyle = c.id_color;
+  ctx.fillText(p.id, c.id_pos[0], c.id_pos[1]);
+  m = ctx.measureText(p.id);
+  out.push({k: "id", x: c.id_pos[0], y: c.id_pos[1] - c.id_size * 0.8, w: m.width, h: c.id_size * 1.05});
+
+  const f = fieldsOf(p);
+  c.extra_text.forEach((e, i) => {
+    const text = fill(e.text, f), a = (e.anchor || "mm").padEnd(2, "m"), size = e.size || 32;
+    if (!text.trim()) { out.push({k: "x", i, x: e.pos[0] - 24, y: e.pos[1] - 24, w: 48, h: 48}); return; }
+    fit(ctx, text, e.font || c.id_font, c.name_font_fallback, size, e.max_width, e.min_size || Math.max(8, size >> 1));
+    ctx.textAlign = {l: "left", r: "right"}[a[0]] || "center";
+    ctx.fillStyle = e.color || "#1A1A1A";
+    m = ctx.measureText(text);
+    const by = e.pos[1] + vShift(a[1], m);
+    ctx.fillText(text, e.pos[0], by);
+    const left = e.pos[0] - (a[0] === "l" ? 0 : a[0] === "r" ? m.width : m.width / 2);
+    out.push({k: "x", i, x: left, y: by - m.actualBoundingBoxAscent, w: m.width, h: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent});
+  });
+  return out;
+}
+
+const cv = $("cv"), ctx = cv.getContext("2d");
+const GC = {name: "#e0262b", qr: "#1e5be6", id: "#0a9a46", x: "#e87500"};
+let raf = 0;
+const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
+
+function previewPerson() {
+  return S.people[cur] || {name: "Your Name Here", id: `${S.cfg.id_prefix}-K7QD-3MXA`, workshop: "", date: "", extra: {}};
+}
+
+function draw() {
+  if (!tpl || !S) return;
+  if (cv.width !== tpl.width || cv.height !== tpl.height) { cv.width = tpl.width; cv.height = tpl.height; }
+  boxes = render(ctx, previewPerson());
+  if ($("guides").checked || drag) guides();
+}
+
+function guides() {
+  const k = cv.width / Math.max(1, cv.getBoundingClientRect().width);
+  ctx.save();
+  for (const b of boxes) {
+    const on = sel && sel.k === b.k && (b.k !== "x" || sel.i === b.i);
+    ctx.strokeStyle = GC[b.k];
+    ctx.lineWidth = (on ? 2.5 : 1.5) * k;
+    ctx.setLineDash(b.k === "name" || b.k === "x" ? [6 * k, 4 * k] : []);
+    if (b.k === "id") {
+      ctx.beginPath(); ctx.moveTo(b.x, S.cfg.id_pos[1] + k); ctx.lineTo(b.x + b.w, S.cfg.id_pos[1] + k); ctx.stroke();
+      ctx.fillStyle = GC.id; ctx.beginPath(); ctx.arc(b.x, S.cfg.id_pos[1], 4 * k, 0, 7); ctx.fill();
+      if (on) { ctx.setLineDash([]); ctx.lineWidth = k; ctx.strokeRect(b.x - 3 * k, b.y, b.w + 6 * k, b.h); }
+    } else ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.setLineDash([]);
+    ctx.fillStyle = GC[b.k];
+    const h = 9 * k;
+    if (b.k === "name") for (const x of [b.x, b.x + b.w]) ctx.fillRect(x - h / 2, b.y + b.h / 2 - h, h, h * 2);
+    if (b.k === "qr") ctx.fillRect(b.x + b.w - h / 2, b.y + b.h - h / 2, h, h);
+  }
+  if (snapX) {
+    ctx.strokeStyle = GC.name; ctx.lineWidth = k; ctx.setLineDash([3 * k, 5 * k]);
+    ctx.beginPath(); ctx.moveTo(cv.width / 2, 0); ctx.lineTo(cv.width / 2, cv.height); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* ---------- dragging on the preview ---------- */
+function toTpl(e) {
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height, cv.width / r.width];
+}
+
+function hit(x, y, k) {
+  const t = 9 * k;
+  const nb = boxes.find(b => b.k === "name"), qb = boxes.find(b => b.k === "qr");
+  if (qb && Math.abs(x - (qb.x + qb.w)) < 2 * t && Math.abs(y - (qb.y + qb.h)) < 2 * t) return {k: "qr", mode: "size"};
+  if (nb && y > nb.y - t && y < nb.y + nb.h + t) {
+    if (Math.abs(x - nb.x) < t) return {k: "name", mode: "width", side: -1};
+    if (Math.abs(x - nb.x - nb.w) < t) return {k: "name", mode: "width", side: 1};
+  }
+  for (let j = boxes.length - 1; j >= 0; j--) {
+    const b = boxes[j];
+    if (x > b.x - t && x < b.x + b.w + t && y > b.y - t && y < b.y + b.h + t) return {k: b.k, i: b.i, mode: "move"};
+  }
+  return null;
+}
+
+const posOf = h => h.k === "name" ? S.cfg.name_center : h.k === "qr" ? S.cfg.qr_box : h.k === "id" ? S.cfg.id_pos : S.cfg.extra_text[h.i].pos;
+
+cv.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  const [x, y, k] = toTpl(e), h = hit(x, y, k);
+  sel = h && {k: h.k, i: h.i};
+  if (h) {
+    drag = {...h, x0: x, y0: y, sc: k, p0: [...posOf(h)], w0: S.cfg.name_max_width, s0: S.cfg.qr_size};
+    cv.setPointerCapture(e.pointerId);
+    openSection(h.k);
+  }
+  cv.focus({preventScroll: true});
+  showSel(); draw();
+});
+
+cv.addEventListener("pointermove", e => {
+  const [x, y, k] = toTpl(e);
+  if (!drag) {
+    const h = hit(x, y, k);
+    cv.style.cursor = !h ? "default" : h.mode === "width" ? "ew-resize" : h.mode === "size" ? "nwse-resize" : "move";
+    return;
+  }
+  const dx = Math.round(x - drag.x0), dy = Math.round(y - drag.y0), c = S.cfg;
+  snapX = false;
+  if (drag.mode === "width") c.name_max_width = Math.max(40, drag.w0 + 2 * drag.side * dx);
+  else if (drag.mode === "size") c.qr_size = Math.max(21, drag.s0 + Math.round((dx + dy) / 2));
+  else {
+    const p = posOf(drag);
+    p[0] = drag.p0[0] + dx; p[1] = drag.p0[1] + dy;
+    const centred = drag.k === "name" || (drag.k === "x" && (c.extra_text[drag.i].anchor || "mm")[0] === "m");
+    if (centred && !e.altKey && Math.abs(p[0] - cv.width / 2) < 10 * drag.sc) { p[0] = Math.round(cv.width / 2); snapX = true; }
+  }
+  syncLayout(); showSel(); redraw();
+});
+
+const endDrag = () => { if (!drag) return; drag = null; snapX = false; commit(); draw(); };
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+
+cv.addEventListener("keydown", e => {
+  if (!sel) return;
+  const d = e.shiftKey ? 10 : 1, mv = {ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d]}[e.key];
+  if (e.key === "Escape") { sel = null; showSel(); draw(); return; }
+  if (!mv) return;
+  e.preventDefault();
+  const p = posOf(sel);
+  p[0] += mv[0]; p[1] += mv[1];
+  syncLayout(); showSel(); draw(); commitSoon();
+});
+
+function showSel() {
+  const c = S.cfg;
+  $("sel").textContent = !sel ? "" :
+    sel.k === "name" ? `Name: centre ${c.name_center.join(", ")}, box width ${c.name_max_width}` :
+    sel.k === "qr" ? `QR code: top-left ${c.qr_box.join(", ")}, size ${c.qr_size}` :
+    sel.k === "id" ? `ID: starts at ${c.id_pos.join(", ")}` :
+    `Extra text ${sel.i + 1}: ${c.extra_text[sel.i].pos.join(", ")}`;
+}
+
+function openSection(k) {
+  const d = $({name: "secName", qr: "secQr", id: "secQr", x: "secExtra"}[k]);
+  if (d && !d.open) d.open = true;
+}
+
+/* ---------- undo, saving in the browser ---------- */
+const undo = [], redo = [];
+let last = null, saveT = 0, commitT = 0;
+const snap = () => JSON.stringify({cfg: S.cfg, people: S.people, columns: S.columns, sample: S.sample, pdf: S.pdf});
+
+function commit() {
+  clearTimeout(commitT);
+  const s = snap();
+  if (s === last) return;
+  if (last) { undo.push(last); if (undo.length > 100) undo.shift(); }
+  redo.length = 0; last = s;
+  undoButtons(); persist();
+}
+const commitSoon = () => { clearTimeout(commitT); commitT = setTimeout(commit, 400); };
+addEventListener("pagehide", () => { if (commitT) commit(); });
+
+function restore(s) {
+  Object.assign(S, JSON.parse(s));
+  last = s;
+  cur = Math.min(cur, Math.max(0, S.people.length - 1));
+  syncAll(); undoButtons(); persist();
+}
+function doUndo() { if (!undo.length) return; redo.push(last); restore(undo.pop()); }
+function doRedo() { if (!redo.length) return; undo.push(last); restore(redo.pop()); }
+function undoButtons() { $("undoBtn").disabled = !undo.length; $("redoBtn").disabled = !redo.length; }
+
+const DB = {
+  db: null,
+  async open() {
+    try {
+      this.db = await new Promise((res, rej) => {
+        const r = indexedDB.open("certqr", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("kv");
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+    } catch { this.db = null; }
+  },
+  async get(k) {
+    if (!this.db) return null;
+    try { return await new Promise((res, rej) => { const q = this.db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+    catch { return null; }
+  },
+  async put(k, v) {
+    if (!this.db) return;
+    try { await new Promise((res, rej) => { const t = this.db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+    catch { /* storage full or blocked: keep working without it */ }
+  }
+};
+function persist() { clearTimeout(saveT); saveT = 0; DB.put("state", JSON.parse(snap())); }
+function saveFiles() {
+  DB.put("files", {template: files.template, fonts: [...files.fonts].filter(([n]) => !BUILTIN[n])});
+}
+
+/* ---------- panel <-> state ---------- */
+const TXT = ["base_url", "issuer", "workshop", "date", "id_prefix"];
+const NUMS = {name_max_size: 4, name_min_size: 4, name_max_width: 20, qr_size: 21, id_size: 4};
+const PAIRS = {name_x: ["name_center", 0], name_y: ["name_center", 1], qr_x: ["qr_box", 0], qr_y: ["qr_box", 1], id_x: ["id_pos", 0], id_y: ["id_pos", 1]};
+const COLORS = ["name_color", "id_color"];
+const FONTS = ["name_font", "name_font_fallback", "id_font"];
+
+const hex = c => { const g = document.createElement("canvas").getContext("2d"); g.fillStyle = "#000"; g.fillStyle = c || "#000"; return /^#[0-9a-f]{6}$/i.test(g.fillStyle) ? g.fillStyle : "#000000"; };
+
+function fontOptions(selected, blank) {
+  const names = [...new Set([...Object.keys(BUILTIN), ...files.fonts.keys()])];
+  return (blank ? `<option value="">${esc(blank)}</option>` : "") +
+    names.map(n => `<option value="${esc(n)}"${n === selected ? " selected" : ""}>${esc(BUILTIN[n] || n)}</option>`).join("") +
+    `<option value="${UPLOAD}">Upload a font…</option>`;
+}
+
+function syncLayout() {
+  for (const [id, [k, i]] of Object.entries(PAIRS)) if (document.activeElement !== $(id)) $(id).value = S.cfg[k][i];
+  for (const k of Object.keys(NUMS)) if (document.activeElement !== $(k)) $(k).value = S.cfg[k];
+  S.cfg.extra_text.forEach((e, i) => {
+    const x = $(`ex${i}-x`), y = $(`ex${i}-y`);
+    if (x && document.activeElement !== x) x.value = e.pos[0];
+    if (y && document.activeElement !== y) y.value = e.pos[1];
+  });
+}
+
+function syncAll() {
+  const c = S.cfg;
+  for (const k of TXT) $(k).value = c[k] ?? "";
+  for (const k of COLORS) $(k).value = hex(c[k]);
+  $("name_font").innerHTML = fontOptions(c.name_font);
+  $("id_font").innerHTML = fontOptions(c.id_font);
+  $("name_font_fallback").innerHTML = fontOptions(c.name_font_fallback, "Automatic: your computer's fonts");
+  $("pdf_paper").value = {A4: "A4", A3: "A3", A5: "A5", LETTER: "Letter", LEGAL: "Legal"}[String(c.pdf_paper).toUpperCase()] || "A4";
+  $("pdf").checked = !!S.pdf;
+  $("paperRow").hidden = !S.pdf;
+  syncLayout();
+  renderPeople(); renderWho(); renderExtras(); showSel(); checkIssues(); draw();
+}
+
+for (const k of TXT) {
+  $(k).addEventListener("input", () => { S.cfg[k] = $(k).value; if (k !== "id_prefix") redraw(); checkIssues(); });
+  $(k).addEventListener("change", () => {
+    let v = $(k).value.trim();
+    if (k === "base_url" && v) {
+      if (!/^https?:\/\//i.test(v)) v = "https://" + v;
+      if (!v.endsWith("/")) v += "/";
+    }
+    if (k === "id_prefix") {
+      v = v.toUpperCase().replace(/[^A-Z0-9-]/g, "").replace(/^-+/, "").slice(0, 26) || "CERT";
+      if (v !== S.cfg.id_prefix || S.people.some(p => !p.issued && !p.id.startsWith(v + "-"))) {
+        const used = new Set(S.people.filter(p => p.issued).map(p => p.id));
+        for (const p of S.people) if (!p.issued) { p.id = newId(v, used); used.add(p.id); }
+        renderPeople();
+      }
+    }
+    S.cfg[k] = v; $(k).value = v;
+    commit(); draw(); checkIssues();
+  });
+}
+for (const k of Object.keys(NUMS)) {
+  $(k).addEventListener("input", () => { const v = num($(k).value, NUMS[k], null); if (v != null) { S.cfg[k] = v; redraw(); } });
+  $(k).addEventListener("change", () => { S.cfg[k] = num($(k).value, NUMS[k], S.cfg[k]); $(k).value = S.cfg[k]; commit(); draw(); });
+}
+for (const [id, [k, i]] of Object.entries(PAIRS)) {
+  $(id).addEventListener("input", () => { const v = Math.round(+$(id).value); if (Number.isFinite(v)) { S.cfg[k][i] = v; showSel(); redraw(); } });
+  $(id).addEventListener("change", () => { $(id).value = S.cfg[k][i]; commit(); });
+}
+for (const k of COLORS) {
+  $(k).addEventListener("input", () => { S.cfg[k] = $(k).value; redraw(); });
+  $(k).addEventListener("change", commit);
+}
+for (const k of FONTS) {
+  $(k).addEventListener("change", async () => {
+    const v = $(k).value;
+    if (v === UPLOAD) {
+      $(k).value = S.cfg[k];
+      const f = await pick(".ttf,.otf,.woff,.woff2");
+      if (f) { const n = await loadFont(f); if (n) { S.cfg[k] = n; syncAll(); commit(); } }
+      return;
+    }
+    S.cfg[k] = v; commit(); draw();
+  });
+}
+$("pdf_paper").addEventListener("change", () => { S.cfg.pdf_paper = $("pdf_paper").value; commit(); });
+$("pdf").addEventListener("change", () => { S.pdf = $("pdf").checked; $("paperRow").hidden = !S.pdf; commit(); });
+$("guides").addEventListener("change", draw);
+new ResizeObserver(() => draw()).observe(cv);
+
+/* ---------- people panel ---------- */
+const tbody = $("people").tBodies[0];
+function renderPeople() {
+  const q = $("pSearch").value.trim().toLowerCase();
+  const names = new Map();
+  for (const p of S.people) names.set(keyOf(p), (names.get(keyOf(p)) || 0) + 1);
+  tbody.innerHTML = S.people.map((p, i) => ({p, i}))
+    .filter(({p}) => !q || (p.name + " " + p.id).toLowerCase().includes(q))
+    .map(({p, i}) => `<tr data-i="${i}" class="${i === cur ? "on" : ""}${names.get(keyOf(p)) > 1 ? " dup" : ""}">` +
+      `<td><input class="nm" data-i="${i}" dir="auto" value="${esc(p.name)}" aria-label="Name"${names.get(keyOf(p)) > 1 ? ' title="This name is in the list twice. That is fine if they are different people."' : ""}></td>` +
+      `<td class="mono">${esc(p.id)}${p.issued ? "" : "<small>new</small>"}</td>` +
+      `<td><button class="x" data-del="${i}" aria-label="Remove ${esc(p.name)}">×</button></td></tr>`).join("");
+  $("pCount").textContent = S.people.length ? `${S.people.length}` : "";
+  $("pSearch").hidden = S.people.length < 12;
+  $("sampleNote").hidden = !S.sample;
+  renderChips();
+}
+
+function renderWho() {
+  $("who").innerHTML = S.people.length ? S.people.map((p, i) => `<option value="${i}"${i === cur ? " selected" : ""}>${esc(p.name)}</option>`).join("") : "<option>No names yet</option>";
+  $("prev").disabled = $("next").disabled = $("longest").disabled = S.people.length < 2;
+}
+
+function show(i) {
+  if (!S.people.length) return;
+  cur = (i + S.people.length) % S.people.length;
+  $("who").value = String(cur);
+  for (const tr of tbody.rows) tr.classList.toggle("on", +tr.dataset.i === cur);
+  draw();
+}
+
+tbody.addEventListener("click", e => {
+  const del = e.target.closest("[data-del]");
+  if (del) {
+    const i = +del.dataset.del;
+    S.people.splice(i, 1);
+    if (cur >= S.people.length) cur = Math.max(0, S.people.length - 1);
+    commit(); renderPeople(); renderWho(); draw();
+    return;
+  }
+  const tr = e.target.closest("tr");
+  if (tr) show(+tr.dataset.i);
+});
+tbody.addEventListener("focusin", e => { if (e.target.matches(".nm")) show(+e.target.dataset.i); });
+tbody.addEventListener("change", e => {
+  if (!e.target.matches(".nm")) return;
+  const p = S.people[+e.target.dataset.i], v = normName(e.target.value);
+  if (!v) { e.target.value = p.name; return; }
+  p.name = v; S.sample = false;
+  commit(); renderWho(); renderPeople(); draw();
+});
+$("pSearch").addEventListener("input", renderPeople);
+$("who").addEventListener("change", () => show(+$("who").value));
+$("prev").addEventListener("click", () => show(cur - 1));
+$("next").addEventListener("click", () => show(cur + 1));
+$("longest").addEventListener("click", () => {
+  let best = 0, w = -1;
+  ctx.font = fontCss(S.cfg.name_max_size, S.cfg.name_font, S.cfg.name_font_fallback);
+  S.people.forEach((p, i) => { const x = ctx.measureText(p.name).width; if (x > w) { w = x; best = i; } });
+  show(best);
+});
+
+$("addBtn").addEventListener("click", () => {
+  const rows = $("addNames").value.split(/\r?\n/).map(name => ({name}));
+  if (!rows.some(r => normName(r.name))) return toast("Type some names first, one per line.");
+  if (S.sample) S.people = [];
+  const r = addPeople(rows);
+  $("addNames").value = "";
+  commit(); renderPeople(); renderWho(); show(S.people.length - 1); checkIssues();
+  toast(`Added ${r.fresh} ${r.fresh === 1 ? "name" : "names"}` + (r.dup ? `; ${r.dup} already in the list` : "") + ".");
+});
+$("clearBtn").addEventListener("click", async () => {
+  if (!S.people.length) return;
+  if (!await ask("Remove everyone from the list? Undo brings them back.", "Clear list")) return;
+  S.people = []; S.sample = false; cur = 0;
+  commit(); syncAll();
+});
+
+/* ---------- extra text ---------- */
+const ANCHORS = [["mm", "Centred"], ["lm", "Left-aligned"], ["rm", "Right-aligned"], ["ms", "Centred on baseline"], ["ls", "Left on baseline"]];
+function renderExtras() {
+  $("xCount").textContent = S.cfg.extra_text.length ? String(S.cfg.extra_text.length) : "";
+  $("extras").innerHTML = S.cfg.extra_text.map((e, i) => {
+    const an = ANCHORS.some(([v]) => v === e.anchor) ? ANCHORS : [...ANCHORS, [e.anchor, e.anchor]];
+    return `<fieldset data-i="${i}"><legend>Line ${i + 1}</legend><div class="grid">
+      <label class="wide">Text<input id="ex${i}-text" data-f="text" value="${esc(e.text)}"></label>
+      <label class="wide">Font<select id="ex${i}-font" data-f="font">${fontOptions(e.font || "", "Same as the ID")}</select></label>
+      <label>Size<input type="number" id="ex${i}-size" data-f="size" min="4" value="${e.size || 32}"></label>
+      <label>Colour<input type="color" id="ex${i}-color" data-f="color" value="${hex(e.color || "#1a1a1a")}"></label>
+      <label>Align<select id="ex${i}-anchor" data-f="anchor">${an.map(([v, t]) => `<option value="${esc(v)}"${v === (e.anchor || "mm") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+      <label>Max width <small>shrinks to fit</small><input type="number" id="ex${i}-max_width" data-f="max_width" min="0" placeholder="none" value="${e.max_width || ""}"></label>
+      <label>x<input type="number" id="ex${i}-x" data-f="x" value="${e.pos[0]}"></label>
+      <label>y<input type="number" id="ex${i}-y" data-f="y" value="${e.pos[1]}"></label>
+      <div class="wide row"><button class="btn" data-xdel="${i}">Remove this line</button></div></div></fieldset>`;
+  }).join("");
+}
+function renderChips() {
+  const keys = ["name", "date", "workshop", "id", "issuer", ...S.columns.map(c => c.key)];
+  $("chips").innerHTML = [...new Set(keys)].map(k => `<button type="button" data-chip="${esc(k)}">{${esc(k)}}</button>`).join("");
+}
+let lastText = null;
+$("extras").addEventListener("focusin", e => { if (e.target.dataset.f === "text") lastText = e.target; });
+$("chips").addEventListener("click", e => {
+  const b = e.target.closest("[data-chip]");
+  if (!b) return;
+  if (!S.cfg.extra_text.length || !lastText || !document.contains(lastText)) { addExtra("{" + b.dataset.chip + "}"); return; }
+  const t = lastText, s = t.selectionStart ?? t.value.length;
+  t.value = t.value.slice(0, s) + "{" + b.dataset.chip + "}" + t.value.slice(t.selectionEnd ?? s);
+  t.dispatchEvent(new Event("input", {bubbles: true})); t.dispatchEvent(new Event("change", {bubbles: true}));
+  t.focus();
+});
+function extraSet(el) {
+  const i = +el.closest("fieldset").dataset.i, e = S.cfg.extra_text[i], f = el.dataset.f, v = el.value;
+  if (f === "text" || f === "color" || f === "anchor") e[f] = v;
+  else if (f === "font") { if (v) e.font = v; else delete e.font; }
+  else if (f === "size") e.size = num(v, 4, e.size || 32);
+  else if (f === "max_width") { const n = num(v, 0, 0); if (n) e.max_width = n; else delete e.max_width; }
+  else if (f === "x") e.pos[0] = Math.round(+v) || 0;
+  else if (f === "y") e.pos[1] = Math.round(+v) || 0;
+}
+$("extras").addEventListener("input", e => { if (e.target.dataset.f && e.target.dataset.f !== "font") { extraSet(e.target); redraw(); } });
+$("extras").addEventListener("change", async e => {
+  const el = e.target;
+  if (!el.dataset.f) return;
+  if (el.dataset.f === "font" && el.value === UPLOAD) {
+    const i = +el.closest("fieldset").dataset.i;
+    el.value = S.cfg.extra_text[i].font || "";
+    const f = await pick(".ttf,.otf,.woff,.woff2");
+    if (f) { const n = await loadFont(f); if (n) { S.cfg.extra_text[i].font = n; syncAll(); commit(); } }
+    return;
+  }
+  extraSet(el); commit(); draw();
+});
+$("extras").addEventListener("click", e => {
+  const b = e.target.closest("[data-xdel]");
+  if (!b) return;
+  S.cfg.extra_text.splice(+b.dataset.xdel, 1);
+  sel = null; commit(); renderExtras(); showSel(); draw();
+});
+function addExtra(text) {
+  const W = tpl.width, H = tpl.height;
+  S.cfg.extra_text.push({text: text || "{date}", pos: [Math.round(W / 2), Math.round(H * (0.62 + 0.05 * S.cfg.extra_text.length) % H)], size: Math.round(W / 60), color: "#1A1A1A", anchor: "mm"});
+  $("secExtra").open = true;
+  sel = {k: "x", i: S.cfg.extra_text.length - 1};
+  commit(); renderExtras(); showSel(); draw();
+  $(`ex${S.cfg.extra_text.length - 1}-text`)?.focus();
+}
+$("addExtra").addEventListener("click", () => addExtra());
+
+/* ---------- opening files ---------- */
+function pick(accept, multiple) {
+  return new Promise(res => {
+    const f = $("file");
+    f.accept = accept; f.multiple = !!multiple; f.value = "";
+    f.onchange = () => res(multiple ? [...f.files] : f.files[0] || null);
+    f.click();
+  });
+}
+const bytesOf = async f => new Uint8Array(await f.arrayBuffer());
+
+async function loadFont(f) {
+  try { await addFont(f.name, await bytesOf(f)); toast(`Font "${f.name}" added.`); return f.name; }
+  catch { toast(`"${f.name}" isn't a font this browser can read.`); return null; }
+}
+
+async function loadList(name, bytes, opts = {}) {
+  const {rows, columns} = await readList(name, bytes);
+  if (S.sample) S.people = [];
+  const r = addPeople(rows, {replace: true, ...opts});
+  S.columns = columns;
+  cur = 0;
+  commit(); syncAll(); checkIssues();
+  const parts = [`${r.total} people`];
+  if (r.given) parts.push(`${r.given} with their IDs`);
+  if (r.kept) parts.push(`${r.kept} kept their IDs`);
+  if (r.fresh) parts.push(`${r.fresh} new`);
+  if (r.dup) parts.push(`${r.dup} duplicates skipped`);
+  toast(`Loaded ${name}: ${parts.join(", ")}.`);
+}
+
+function importConfig(raw, haveFont) {
+  const c = S.cfg, warn = [];
+  for (const k of ["base_url", "issuer", "workshop", "date", "id_prefix", "name_color", "id_color"]) if (typeof raw[k] === "string") c[k] = raw[k];
+  if (raw.id_prefix) c.id_prefix = String(raw.id_prefix).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 26) || "CERT";
+  for (const k of Object.keys(NUMS)) if (Number.isFinite(+raw[k]) && raw[k] !== null && raw[k] !== "") c[k] = num(raw[k], NUMS[k], c[k]);
+  for (const k of ["name_center", "qr_box", "id_pos"]) if (Array.isArray(raw[k]) && raw[k].length === 2 && raw[k].every(Number.isFinite)) c[k] = raw[k].map(Math.round);
+  if (raw.pdf_paper) c.pdf_paper = raw.pdf_paper;
+  if (Array.isArray(raw.extra_text)) c.extra_text = raw.extra_text.filter(e => e && e.text != null && Array.isArray(e.pos)).map(e => {
+    const x = {text: String(e.text), pos: e.pos.map(Math.round), size: num(e.size, 4, 32), color: e.color || "#1A1A1A", anchor: e.anchor || "mm"};
+    if (e.max_width) x.max_width = num(e.max_width, 0, 0);
+    if (e.min_size) x.min_size = num(e.min_size, 4, 8);
+    const f = e.font && haveFont(e.font);
+    if (f) x.font = f; else if (e.font) warn.push(baseName(e.font));
+    return x;
+  });
+  for (const k of FONTS) {
+    if (!raw[k]) { if (k === "name_font_fallback") c[k] = ""; continue; }
+    const f = haveFont(raw[k]);
+    if (f) c[k] = f; else warn.push(baseName(raw[k]));
+  }
+  if (c.base_url && !c.base_url.endsWith("/")) c.base_url += "/";
+  return warn;
+}
+
+async function openProject(name, bytes) {
+  const z = await unzip(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const cfgPath = z.names.filter(n => /(^|\/)certqr\.json$/.test(n)).sort((a, b) => a.length - b.length)[0];
+  if (!cfgPath) {
+    if (z.names.includes("xl/workbook.xml")) return loadList(name + ".xlsx", bytes);
+    throw new Error(`${name} has no certqr.json, so it isn't a saved project.`);
+  }
+  const root = cfgPath.slice(0, -"certqr.json".length), td = new TextDecoder();
+  const raw = JSON.parse(td.decode(await z.get(cfgPath)));
+  const get = p => z.get(root + String(p).replace(/^\.\//, ""));
+  const fontsHere = {};
+  for (const p of [raw.name_font, raw.id_font, raw.name_font_fallback, ...(raw.extra_text || []).map(e => e && e.font)].filter(Boolean)) {
+    if (fontsHere[p] !== undefined) continue;
+    const b = BUILTIN[baseName(p)] ? null : await get(p);
+    fontsHere[p] = BUILTIN[baseName(p)] ? baseName(p) : b ? await addFont(baseName(p), b, true).catch(() => null) : null;
+  }
+  const tb = raw.template && await get(raw.template);
+  if (tb) await setTemplate(baseName(raw.template), "", tb, {quiet: true});
+  const warn = importConfig(raw, p => fontsHere[p] || (families.has(baseName(p)) ? baseName(p) : null));
+  if (tb) S.cfg.template = "template." + (extOf(raw.template) === "jpeg" ? "jpg" : extOf(raw.template) || "png");
+  // reuse IDs from the issued records, like `certqr make` does
+  const out = String(raw.out_dir || "output").replace(/^\.\/|\/$/g, "");
+  const prior = [];
+  for (const n of z.names) {
+    if (n.startsWith(root + out + "/site/certs/") && n.endsWith(".json")) {
+      try { const r = JSON.parse(td.decode(await z.get(n))); if (r.id && r.name) prior.push({...r, issued: true}); } catch { /* skip */ }
+    }
+  }
+  let listPath = raw.people || "people.csv", lb = await get(listPath);
+  if (lb) {
+    const {rows, columns, hasIds} = await readList(baseName(listPath), lb);
+    if (!hasIds) {
+      const alt = await get(out + "/people.csv");
+      if (alt) { const r2 = await readList("people.csv", alt); rows.splice(0, rows.length, ...r2.rows); }
+    }
+    S.people = [];
+    addPeople(rows, {replace: true, prior});
+    S.people.forEach(p => { if (prior.some(o => o.id === p.id)) p.issued = true; });
+    S.columns = columns;
+  }
+  S.sample = false; cur = 0;
+  saveFiles(); commit(); syncAll();
+  toast(`Opened ${name}: ${S.people.length} people.` + (warn.length ? ` Fonts not in the ZIP: ${[...new Set(warn)].join(", ")}; using the built-in ones.` : ""));
+}
+
+async function route(f) {
+  const ext = extOf(f.name);
+  try {
+    if (ext === "zip") return await openProject(f.name, await bytesOf(f));
+    if (ext === "json") {
+      const warn = importConfig(JSON.parse(decodeText(await bytesOf(f))), p => families.has(baseName(p)) ? baseName(p) : null);
+      commit(); syncAll();
+      return toast("Settings loaded." + (warn.length ? ` Add these fonts with "Upload a font…": ${[...new Set(warn)].join(", ")}.` : ""));
+    }
+    if (["csv", "tsv", "txt", "xlsx", "xlsm"].includes(ext)) return await loadList(f.name, await bytesOf(f));
+    if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) { await setTemplate(f.name, f.type, await bytesOf(f), {scale: true}); commit(); syncAll(); return; }
+    if (["ttf", "otf", "woff", "woff2"].includes(ext)) { await loadFont(f); syncAll(); return; }
+    toast(`Not sure what to do with "${f.name}". Open a ZIP, CSV, Excel file, image, font or certqr.json.`);
+  } catch (e) {
+    toast(e.message || String(e), 9000);
+  }
+}
+
+$("openBtn").addEventListener("click", async () => {
+  const fs = await pick(".zip,.json,.csv,.tsv,.txt,.xlsx,.xlsm,.png,.jpg,.jpeg,.webp,.ttf,.otf,.woff,.woff2", true);
+  for (const f of fs || []) await route(f);
+});
+$("tplBtn").addEventListener("click", async () => { const f = await pick(".png,.jpg,.jpeg,.webp"); if (f) await route(f); });
+$("listBtn").addEventListener("click", async () => { const f = await pick(".csv,.tsv,.txt,.xlsx,.xlsm"); if (f) await route(f); });
+$("newBtn").addEventListener("click", async () => {
+  if (!await ask("Start a new project? The template, settings and list are reset. Undo can bring the settings and list back.", "Start new")) return;
+  Object.assign(S, defaults());
+  await setTemplate("template.png", "image/png", b64(A.template));
+  addSamples(); cur = 0; sel = null;
+  commit(); syncAll();
+});
+
+let depth = 0;
+addEventListener("dragenter", e => { if (e.dataTransfer?.types?.includes("Files")) { depth++; $("drop").hidden = false; } });
+addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; $("drop").hidden = true; } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", async e => {
+  e.preventDefault(); depth = 0; $("drop").hidden = true;
+  for (const f of e.dataTransfer?.files || []) await route(f);
+});
+
+/* ---------- writing files ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u) { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+class Zip {
+  constructor() {
+    const d = new Date();
+    this.parts = []; this.cd = []; this.off = 0; this.n = 0;
+    this.time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    this.date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  }
+  add(name, data, crc) {
+    if (typeof data === "string") data = enc.encode(data);
+    const nb = enc.encode(name), c = crc ?? crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint16(10, this.time, true); h.setUint16(12, this.date, true); h.setUint32(14, c, true);
+    h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true);
+    this.parts.push(h.buffer, nb, data);
+    const e = new DataView(new ArrayBuffer(46));
+    e.setUint32(0, 0x02014b50, true); e.setUint16(4, 20, true); e.setUint16(6, 20, true); e.setUint16(8, 0x0800, true);
+    e.setUint16(12, this.time, true); e.setUint16(14, this.date, true); e.setUint32(16, c, true);
+    e.setUint32(20, data.length, true); e.setUint32(24, data.length, true); e.setUint16(28, nb.length, true);
+    e.setUint32(42, this.off, true);
+    this.cd.push(e.buffer, nb);
+    this.off += 30 + nb.length + data.length; this.n++;
+  }
+  blob() {
+    const size = this.cd.reduce((s, b) => s + b.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, this.n, true); e.setUint16(10, this.n, true);
+    e.setUint32(12, size, true); e.setUint32(16, this.off, true);
+    return new Blob([...this.parts, ...this.cd, e.buffer], {type: "application/zip"});
+  }
+}
+
+class Pdf {                                   // one JPEG per page, like certqr/pdf.py
+  constructor(longMm) { this.L = longMm * 72 / 25.4; this.parts = []; this.off = 0; this.offs = []; this.next = 3; this.kids = []; this.w("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"); }
+  w(x) { const u = typeof x === "string" ? latin1(x) : x; this.parts.push(u); this.off += u.length; }
+  obj(n, ...xs) { this.offs[n] = this.off; this.w(`${n} 0 obj\n`); xs.forEach(x => this.w(x)); this.w("\nendobj\n"); }
+  add(jpg, W, H) {
+    const s = this.L / Math.max(W, H), pw = (W * s).toFixed(3), ph = (H * s).toFixed(3), i = this.next;
+    this.next += 3;
+    this.obj(i, `<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`, jpg, "\nendstream");
+    const ops = `q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;
+    this.obj(i + 1, `<< /Length ${ops.length} >>\nstream\n${ops}\nendstream`);
+    this.obj(i + 2, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 ${i} 0 R >> >> /Contents ${i + 1} 0 R >>`);
+    this.kids.push(i + 2);
+  }
+  bytes() {
+    this.obj(2, `<< /Type /Pages /Kids [${this.kids.map(k => k + " 0 R").join(" ")}] /Count ${this.kids.length} >>`);
+    this.obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    const x = this.off;
+    let s = `xref\n0 ${this.next}\n0000000000 65535 f \n`;
+    for (let n = 1; n < this.next; n++) s += String(this.offs[n]).padStart(10, "0") + " 00000 n \n";
+    this.w(s + `trailer\n<< /Size ${this.next} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`);
+    const out = new Uint8Array(this.off);
+    let o = 0;
+    for (const p of this.parts) { out.set(p, o); o += p.length; }
+    return out;
+  }
+}
+
+const canvasBytes = (c, type, q) => new Promise((res, rej) => c.toBlob(b => b ? b.arrayBuffer().then(a => res(new Uint8Array(a)), rej) : rej(new Error("The browser couldn't encode the image.")), type, q));
+const safeName = s => s.replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, "_").replace(/^[._]+|[._]+$/g, "").slice(0, 80).replace(/[._]+$/, "") || "person";
+const csvCell = v => { v = String(v ?? ""); return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+const csv = rows => "\ufeff" + rows.map(r => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+
+function configJson() {
+  const c = S.cfg, fp = n => "fonts/" + n;
+  const o = {
+    "//": "Made with the certqr web tool. Open this ZIP in the tool to continue, or run `certqr make` in this folder.",
+    base_url: c.base_url, issuer: c.issuer, workshop: c.workshop, date: c.date, id_prefix: c.id_prefix,
+    people: "people.csv", write_ids: true, template: c.template,
+    name_font: fp(c.name_font), ...(c.name_font_fallback ? {name_font_fallback: fp(c.name_font_fallback)} : {}), id_font: fp(c.id_font),
+    name_center: c.name_center, name_max_size: c.name_max_size, name_min_size: c.name_min_size, name_max_width: c.name_max_width, name_color: c.name_color,
+    qr_box: c.qr_box, qr_size: c.qr_size, id_pos: c.id_pos, id_size: c.id_size, id_color: c.id_color,
+    ...(c.extra_text.length ? {extra_text: c.extra_text.map(e => ({...e, ...(e.font ? {font: fp(e.font)} : {})}))} : {}),
+    pdf_paper: c.pdf_paper, out_dir: "output"
+  };
+  return JSON.stringify(o, null, 2).replace(/\[\s+(-?\d+),\s+(-?\d+)\s+\]/g, "[$1, $2]") + "\n";
+}
+
+function issues() {
+  const out = [], u = S.cfg.base_url.trim();
+  if (!S.people.length) out.push("Add some names first.");
+  if (!/^https?:\/\/[^/\s]+/i.test(u)) out.push("Set the website address (it starts with https://).");
+  else if (/\bexample\.(org|com)\b/i.test(u)) out.push("The website address is still the example one. The QR codes will point there.");
+  if (S.sample) out.push("The list holds the example names.");
+  return out;
+}
+function checkIssues() {
+  const l = issues();
+  $("issues").innerHTML = l.map(x => `<li>${esc(x)}</li>`).join("");
+  $("issues").hidden = !l.length;
+}
+
+let busy = false;
+$("makeBtn").addEventListener("click", async () => {
+  if (busy) return;
+  const l = issues();
+  if (!S.people.length) return toast("Add some names first.");
+  if (l.length && !await ask(l.join(" ") + " Make the certificates anyway?", "Make anyway")) return;
+  busy = true;
+  $("makeBtn").disabled = true; $("done").hidden = true; $("prog").hidden = false;
+  try {
+    const c = S.cfg, W = tpl.width, H = tpl.height, mm = PAPER[String(c.pdf_paper).toUpperCase()] || +c.pdf_paper || 297;
+    const cnv = document.createElement("canvas"); cnv.width = W; cnv.height = H;
+    const g = cnv.getContext("2d");
+    const zip = new Zip(), book = S.pdf ? new Pdf(mm) : null, links = [], used = new Set();
+    const t0 = performance.now();
+    for (let i = 0; i < S.people.length; i++) {
+      const p = S.people[i];
+      render(g, p);
+      const png = await canvasBytes(cnv, "image/png"), crc = crc32(png);
+      let fn = safeName(p.name);
+      if (used.has(fn.toLowerCase())) fn += "_" + p.id;
+      used.add(fn.toLowerCase());
+      zip.add(`output/images/${fn}.png`, png, crc);
+      zip.add(`output/site/certs/${p.id}.png`, png, crc);
+      zip.add(`output/site/certs/${p.id}.json`, JSON.stringify({id: p.id, name: p.name, workshop: p.workshop || c.workshop, date: p.date || c.date, issuer: c.issuer, image: p.id + ".png"}, null, 2));
+      if (book) {
+        const jpg = await canvasBytes(cnv, "image/jpeg", 0.92), one = new Pdf(mm);
+        book.add(jpg, W, H); one.add(jpg, W, H);
+        zip.add(`output/pdf/${fn}.pdf`, one.bytes());
+      }
+      links.push([p.name, p.id, `${c.base_url}?id=${p.id}`, `${c.base_url}certs/${p.id}.png`, fn + ".png"]);
+      const done = i + 1, left = (performance.now() - t0) / done * (S.people.length - done) / 1000;
+      $("progBar").style.width = (100 * done / S.people.length) + "%";
+      $("progText").textContent = `Drawing ${done} of ${S.people.length}` + (left > 3 ? `, about ${Math.ceil(left)} s left` : "");
+      await tick();
+    }
+    $("progText").textContent = "Packing the ZIP…";
+    await tick();
+    if (book) zip.add("output/pdf/all-certificates.pdf", book.bytes());
+    zip.add("output/site/index.html", A.verify_index);
+    const data = JSON.stringify({title: c.workshop, issuer: c.issuer, people: S.people.map(p => ({n: p.name, i: p.id}))}).replace(/<\//g, "<\\/");
+    zip.add("output/site/find.html", A.verify_find.replace(MARKER, data));
+    zip.add("output/links.csv", csv([["name", "id", "verify_link", "image_link", "file"], ...links]));
+    const ex = S.columns.map(x => x.key);
+    zip.add("people.csv", csv([["name", "workshop", "date", "id", ...S.columns.map(x => x.label)],
+      ...S.people.map(p => [p.name, p.workshop, p.date, p.id, ...ex.map(k => p.extra?.[k] ?? "")])]));
+    zip.add("certqr.json", configJson());
+    zip.add(c.template, files.template.bytes);
+    for (const n of new Set([c.name_font, c.id_font, c.name_font_fallback, ...c.extra_text.map(e => e.font)].filter(Boolean))) {
+      const b = files.fonts.get(n);
+      if (b) zip.add("fonts/" + n, b);
+    }
+    zip.add("README.txt", [
+      "Certificates made with the certqr web tool.", "",
+      `1. Upload everything inside output/site/ to ${c.base_url}`,
+      "   (index.html, find.html and the certs folder). Then open find.html there and scan a QR code to check.",
+      "2. Send people the find.html address, or their own link from output/links.csv.",
+      "3. Keep this ZIP. To add or fix names later, open it in the tool (or run `certqr make` in this folder):",
+      "   everyone keeps their ID and QR code.", ""].join("\r\n"));
+    const blob = zip.blob();
+    const fname = `certificates-${c.id_prefix}-${today()}.zip`;
+    $("progText").textContent = "Saving…";
+    const r = await saveFile(fname, blob);
+    if (r === "saved") {
+      S.people.forEach(p => p.issued = true);
+      commit(); renderPeople();
+      $("done").innerHTML = `<b>Done:</b> ${S.people.length} certificates in <code>${esc(fname)}</code> (${mb(blob.size)}).<br>Next: unzip it and upload everything inside <code>output/site/</code> to <code>${esc(c.base_url)}</code>. Keep the ZIP: open it here next time and everyone keeps their QR code.`;
+      $("done").hidden = false;
+    }
+  } catch (e) {
+    toast("Couldn't make the certificates: " + (e.message || e), 9000);
+  } finally {
+    busy = false; $("makeBtn").disabled = false; $("prog").hidden = true;
+  }
+});
+
+$("savePng").addEventListener("click", async () => {
+  const p = previewPerson(), cnv = document.createElement("canvas");
+  cnv.width = tpl.width; cnv.height = tpl.height;
+  render(cnv.getContext("2d"), p);
+  await saveFile(safeName(p.name) + ".png", new Blob([await canvasBytes(cnv, "image/png")], {type: "image/png"}));
+});
+
+/* Downloads: the claude.ai page asks the viewer through its downloads capability;
+   anywhere else (certqr gui, GitHub Pages, a local file) a normal browser download. */
+let dl = null;
+const dlReady = window.claude?.use ? window.claude.use("downloads").then(d => (dl = d), () => null) : null;
+async function saveFile(name, blob) {
+  if (dlReady) {
+    const d = dl || await Promise.race([dlReady, new Promise(r => setTimeout(() => r(null), 5000))]);
+    if (d) {
+      try { await d.save({filename: name, data: blob}); return "saved"; }
+      catch (e) {
+        if (e?.code === "declined") { toast("Download cancelled."); return "declined"; }
+        if (e?.code === "rate_limited") { toast("Another download is waiting for your answer. Try again in a moment."); return "fail"; }
+        if (e?.code === "host_unavailable") { toast("This app can't save files. Open the tool in a browser or on a computer."); return "fail"; }
+        toast("The download didn't work here (" + (e?.message || e?.code || "unknown error") + ").", 9000);
+        return "fail";
+      }
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+  return "saved";
+}
+
+/* ---------- small UI helpers ---------- */
+let toastT = 0;
+function toast(msg, ms = 5000) {
+  const t = $("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms);
+}
+function ask(text, yes) {
+  return new Promise(res => {
+    const d = $("dlg");
+    $("dlgText").textContent = text; $("dlgYes").textContent = yes || "Continue";
+    const done = v => { d.close(); $("dlgYes").onclick = $("dlgNo").onclick = null; d.oncancel = null; res(v); };
+    $("dlgYes").onclick = () => done(true); $("dlgNo").onclick = () => done(false);
+    d.oncancel = e => { e.preventDefault(); done(false); };
+    d.showModal();
+  });
+}
+
+addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const inField = e.target.matches?.("input:not([type=checkbox]):not([type=color]),textarea,select");
+  const k = e.key.toLowerCase();
+  if (k === "z" && !inField) { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
+  if (k === "y" && !inField) { e.preventDefault(); doRedo(); }
+});
+$("undoBtn").addEventListener("click", doUndo);
+$("redoBtn").addEventListener("click", doRedo);
+
+addEventListener("claude:export", e => e.detail.setRows("#people", S.people.map(p => ({Name: p.name, ID: p.id, "Verification link": S.cfg.base_url + "?id=" + p.id}))));
+
+function addSamples() {
+  S.people = [];
+  addPeople(SAMPLE.map(name => ({name})));
+  S.sample = true;
+}
+
+$("ver").textContent = A.version;
+
+/* ---------- start ---------- */
+async function start(hot) {
+  await DB.open();
+  for (const [n, data] of Object.entries(A.fonts)) await addFont(n, b64(data), true);
+  const saved = await DB.get("files");
+  for (const [n, b] of saved?.fonts || []) await addFont(n, b, true).catch(() => null);
+  const st = await DB.get("state") || (hot && hot.cfg ? hot : null);
+  S = defaults();
+  if (st && st.cfg) {
+    Object.assign(S, st);
+    S.cfg = {...defaults().cfg, ...st.cfg};
+    for (const k of FONTS) if (S.cfg[k] && !families.has(S.cfg[k])) S.cfg[k] = defaults().cfg[k];
+  }
+  if (saved?.template) await setTemplate(saved.template.name, saved.template.type, saved.template.bytes, {quiet: true}).catch(() => null);
+  if (!tpl) await setTemplate("template.png", "image/png", b64(A.template), {quiet: true});
+  if (!st) addSamples();
+  last = snap();
+  syncAll();
+  window.claude?.hot?.snapshot?.(() => JSON.parse(snap()));
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

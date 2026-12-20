@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Point-and-click web tool: live preview where you drag the name, QR code and ID into place, resize the name box and QR code, load CSV/Excel lists or type names, edit names in place, extra text, fonts, undo/redo, and a ZIP download with the website, images, PDFs and the project.
+- Runs fully in the browser (nothing uploaded) and remembers your work. Hosted on GitHub Pages, or `certqr gui` opens it in its own window, offline.
+- The ZIP is a command-line project folder: `certqr make` in it keeps the same IDs, and the web tool can open folders made by the command line.
+
 ## 1.0.0
 
 - Installable package with a `certqr` command (`pip install git+…`, `pipx`, `nix run`).

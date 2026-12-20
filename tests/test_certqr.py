@@ -179,3 +179,28 @@ def test_legacy_script_still_works(tmp_path):
     assert r.returncode == 0, r.stderr
     assert len(os.listdir(tmp_path / "output/demo/images")) == 5
     assert (tmp_path / "output/demo/people.csv").is_file()
+
+
+def test_web_tool_is_built_from_current_sources():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("build_web", os.path.join(ROOT, "tools", "build_web.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    with open(os.path.join(ROOT, "certqr", "assets", "web", "index.html"), encoding="utf-8") as f:
+        assert f.read() == mod.build(), "run: python tools/build_web.py"
+
+
+def test_gui_serves_the_web_tool():
+    import urllib.request
+    proc = subprocess.Popen([sys.executable, "-m", "certqr", "gui", "--no-browser", "--port", "0"],
+                            cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    try:
+        line = proc.stdout.readline()
+        url = line.split(": ", 1)[1].strip()
+        with urllib.request.urlopen(url, timeout=10) as r:
+            page = r.read().decode("utf-8")
+        assert "<title>Certificate QR generator</title>" in page
+        assert "window.CQ_ASSETS" in page
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

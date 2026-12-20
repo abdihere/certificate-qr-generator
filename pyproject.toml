@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "certqr"
-version = "1.0.0"
+version = "1.1.0"
 description = "Certificate images in bulk, each with a unique ID and a QR code, plus a static verification website"
 readme = "README.md"
 license = "MIT"

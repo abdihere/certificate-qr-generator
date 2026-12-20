@@ -13,7 +13,7 @@
       packages = forAllSystems (system: pkgs: rec {
         certqr = pkgs.python3Packages.buildPythonApplication {
           pname = "certqr";
-          version = "1.0.0";
+          version = "1.1.0";
           pyproject = true;
           src = self;
           build-system = [ pkgs.python3Packages.setuptools ];
